@@ -736,6 +736,8 @@
           })
       : [];
 
+    const dialog = normalizeDialog(raw.dialog || raw.dialogLines || raw.abDialog);
+
     return {
       id: id,
       title: title,
@@ -747,14 +749,87 @@
       createdAt: String(raw.createdAt || ""),
       items: items,
       dialogues: dialogues,
-      chatHistory: chatHistory
+      chatHistory: chatHistory,
+      dialog: dialog
+    };
+  }
+
+  function normalizeDialogLine(line, idx) {
+    if (!line || typeof line !== "object") return null;
+    const en = String(line.en || line.english || line.text || line.sentence || line.lineEn || "").trim();
+    if (!en) return null;
+    const speakerRaw = String(line.speaker || line.role || (idx % 2 === 0 ? "A" : "B")).trim().toUpperCase();
+    const speaker = speakerRaw.startsWith("B") ? "B" : "A";
+    const zh = String(line.zh || line.chinese || line.translation || line.meaning || line.lineZh || "").trim();
+
+    let analysis = "";
+    if (line.analysis && typeof line.analysis === "object") {
+      analysis = [line.analysis.what, line.analysis.why, line.analysis.replace]
+        .filter(Boolean)
+        .join(" ");
+    } else {
+      analysis = String(
+        line.analysis || line.qaNote || line.explanation || line.note || ""
+      ).trim();
+    }
+
+    const replaceTip = String(line.replaceTip || line.alternative || line.variation || "").trim();
+    const fullAnalysis = [analysis, replaceTip ? "可替換說法：" + replaceTip : ""]
+      .filter(Boolean)
+      .join("｜");
+
+    return {
+      index: idx + 1,
+      speaker: speaker,
+      en: en,
+      zh: zh || "（中文翻譯待補充）",
+      analysis: fullAnalysis || "可搭配前後句重複跟讀，熟悉此生活情境語氣。"
+    };
+  }
+
+  function normalizeDialog(rawDialog) {
+    if (!rawDialog) return null;
+    let parsed = rawDialog;
+    if (typeof rawDialog === "string") {
+      try {
+        parsed = JSON.parse(rawDialog);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    let rawLines = [];
+    let title = "";
+    let summary = "";
+
+    if (Array.isArray(parsed)) {
+      rawLines = parsed;
+    } else if (parsed && typeof parsed === "object") {
+      title = String(parsed.title || parsed.topic || "").trim();
+      summary = String(parsed.summary || parsed.description || "").trim();
+      rawLines = Array.isArray(parsed.lines)
+        ? parsed.lines
+        : Array.isArray(parsed.dialog)
+        ? parsed.dialog
+        : Array.isArray(parsed.items)
+        ? parsed.items
+        : [];
+    }
+
+    const lines = rawLines.map(normalizeDialogLine).filter(Boolean);
+    if (lines.length === 0) return null;
+
+    return {
+      title: title || "20 句 A/B 情境對話與逐句深度解析",
+      summary: summary || "共 " + lines.length + " 句雙人情境對話",
+      lines: lines
     };
   }
 
   function toGasScenario(sc) {
     if (!sc || typeof sc !== "object") return null;
     const items = Array.isArray(sc.items) ? sc.items : [];
-    return {
+    const payload = {
       id: sc.id,
       title: sc.title,
       source: sc.source || "custom",
@@ -773,6 +848,10 @@
         };
       })
     };
+    if (sc.dialog) {
+      payload.dialog = sc.dialog;
+    }
+    return payload;
   }
 
   global.ScenarioLibrary = {
@@ -780,6 +859,7 @@
     DEFAULT_SCENARIOS: DEFAULT_SCENARIOS,
     normalizeItem: normalizeItem,
     normalizeScenario: normalizeScenario,
+    normalizeDialog: normalizeDialog,
     toGasScenario: toGasScenario
   };
 })(window);

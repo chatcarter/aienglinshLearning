@@ -1398,25 +1398,120 @@ textarea {
   flex-wrap: wrap;
 }
 
+.camera-lens-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+
+.camera-lens-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.camera-lens-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
 .camera-viewport-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 4 / 3;
   min-height: 220px;
   max-height: 46vh;
-  background: #14171a;
+  background: #0d1013;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   overflow: hidden;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 #cameraVideo {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
+}
+
+/* Center Alignment Crosshair */
+.camera-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.camera-crosshair::before,
+.camera-crosshair::after {
+  content: "";
+  position: absolute;
+  background: rgba(0, 229, 255, 0.72);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.75);
+}
+
+.camera-crosshair::before {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.camera-crosshair::after {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+}
+
+/* 1.2s Post-Capture Verification Overlay */
+.camera-snap-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: rgba(10, 14, 18, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.camera-snap-overlay img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.camera-snap-badge {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(46, 213, 115, 0.92);
+  color: #0b160e;
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .camera-hud-top {
@@ -1622,8 +1717,200 @@ textarea {
 
 .camera-meta-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+/* Headphone Hearing Loop Console (v005) */
+.hearing-console {
+  background: linear-gradient(160deg, #252c31, #1e2327);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hearing-console-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.hearing-console-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--cyan);
+}
+
+.console-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.console-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.console-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+}
+
+.console-now-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 180px;
+}
+
+.alt-repeat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.alt-settings-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.console-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.console-transport {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-card-item.is-playing {
+  border-color: var(--green);
+  background: rgba(46, 213, 115, 0.18);
+  box-shadow: 0 0 0 1px rgba(46, 213, 115, 0.5);
+}
+
+/* 20-Line A/B Dialog List */
+.dialog-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dialog-lines-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.dialog-empty-box {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.dialog-line-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.dialog-line-card:hover {
+  border-color: var(--cyan);
+}
+
+.dialog-line-card.is-playing {
+  border-color: var(--green);
+  background: rgba(46, 213, 115, 0.14);
+  box-shadow: 0 0 0 1px rgba(46, 213, 115, 0.45);
+}
+
+.dialog-line-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dialog-speaker-a {
+  background: var(--cyan-dim);
+  color: var(--cyan);
+  border-color: rgba(0, 229, 255, 0.4);
+}
+
+.dialog-speaker-b {
+  background: var(--green-dim);
+  color: var(--green);
+  border-color: rgba(46, 213, 115, 0.4);
+}
+
+.dialog-line-en {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.dialog-line-zh {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.dialog-line-analysis {
+  font-size: 0.84rem;
+  color: var(--amber);
+  background: rgba(0, 0, 0, 0.22);
+  border-left: 3px solid var(--amber);
+  padding: 6px 10px;
+  border-radius: 6px;
+  line-height: 1.5;
+}
+
+@media (max-width: 820px) {
+  .alt-repeat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .alt-settings-row,
+  .camera-meta-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card-note {
@@ -1719,7 +2006,8 @@ textarea {
 
   .camera-action-buttons,
   .camera-meta-grid,
-  .discuss-actions-row {
+  .discuss-actions-row,
+  .alt-repeat-grid {
     grid-template-columns: 1fr;
   }
 }

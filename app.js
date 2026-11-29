@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第004版",
-    updatedAt: "2026/11/29 15:31"
+    version: "第005版",
+    updatedAt: "2026/11/29 15:53"
   };
 
   const DEFAULT_GAS_URL =
@@ -19,7 +19,8 @@
     ACTIVE_SCENARIO_ID: "ai_eng_active_scenario_v1",
     FAVORITES: "ai_eng_favorites_v1",
     SETTINGS: "ai_eng_settings_v1",
-    CHAT_HISTORY: "ai_eng_chat_history_v1"
+    CHAT_HISTORY: "ai_eng_chat_history_v1",
+    DIALOG_CACHE: "ai_eng_dialog_cache_v1"
   };
 
   const DEFAULT_SETTINGS = {
@@ -81,6 +82,8 @@
     camera: {
       mode: "photo", // "photo" | "video"
       facingMode: "environment", // "environment" | "user"
+      devices: [], // enumerated videoinput devices
+      selectedDeviceId: "",
       stream: null,
       frames: [], // [{ id, base64, dataUrl, sizeKb }]
       maxFrames: 10,
@@ -89,7 +92,38 @@
       isRecording: false,
       elapsedSec: 0,
       tickTimerId: null,
+      snapTimerId: null,
       isAnalyzing: false
+    },
+
+    // v005 Dedicated Word + Example Alternating Loop Player
+    altLoop: {
+      status: "idle", // "idle" | "playing" | "paused"
+      sessionId: 0,
+      queue: [],
+      currentIndex: 0,
+      timerId: null,
+      scope: "all",
+      loopAll: true,
+      pauseMs: 1000,
+      rate: 0.95,
+      wordRepeat: 2,
+      meaningRepeat: 1,
+      exampleRepeat: 2,
+      exampleZhRepeat: 1
+    },
+
+    // v005 20-Line A/B Scenario Dialog & Deep Q&A Player
+    dialogPlayer: {
+      status: "idle", // "idle" | "playing" | "paused"
+      sessionId: 0,
+      currentIndex: 0,
+      timerId: null,
+      mode: "deep", // "deep" | "fast" | "en"
+      loop: true,
+      pauseMs: 1000,
+      rate: 0.95,
+      isGenerating: false
     }
   };
 
@@ -168,6 +202,7 @@
 
     const builtins = (window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || [];
     state.scenarios = builtins.concat(customList);
+    applyDialogCache();
 
     const savedActiveId = localStorage.getItem(STORAGE_KEYS.ACTIVE_SCENARIO_ID) || "";
     const exists = state.scenarios.some(function (s) {
@@ -188,6 +223,24 @@
       return s.source !== "builtin";
     });
     localStorage.setItem(STORAGE_KEYS.CUSTOM_SCENARIOS, JSON.stringify(customOnly));
+  }
+
+  function applyDialogCache() {
+    const cache = safeJsonParse(localStorage.getItem(STORAGE_KEYS.DIALOG_CACHE), {});
+    if (!cache || typeof cache !== "object") return;
+    state.scenarios.forEach(function (sc) {
+      if (!sc.dialog && cache[sc.id]) {
+        const norm = window.ScenarioLibrary.normalizeDialog(cache[sc.id]);
+        if (norm) sc.dialog = norm;
+      }
+    });
+  }
+
+  function saveDialogToCache(scenarioId, dialogObj) {
+    if (!scenarioId || !dialogObj) return;
+    const cache = safeJsonParse(localStorage.getItem(STORAGE_KEYS.DIALOG_CACHE), {});
+    cache[scenarioId] = dialogObj;
+    localStorage.setItem(STORAGE_KEYS.DIALOG_CACHE, JSON.stringify(cache));
   }
 
   function saveFavorites(options) {
@@ -357,6 +410,7 @@
       });
 
       state.scenarios = builtins.concat(Array.from(mergedMap.values()));
+      applyDialogCache();
       saveCustomScenarios();
 
       // Sync cloud-starred cards into favorites
@@ -623,10 +677,14 @@
     state.cardIndex = 0;
     state.isFlipped = false;
     stopRepeatPronounce();
+    if (state.altLoop.status !== "idle") stopAltLoop();
+    if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
 
     renderScenarioBar();
     renderChatPromptChips();
     renderFlashcardSection();
+    renderAltLoopUI();
+    renderDialogSection();
     if (state.player.status === "idle") {
       rebuildPlayerQueue();
     }
@@ -1342,10 +1400,16 @@
 
     const grid = $("cardQuickGrid");
     grid.innerHTML = "";
+    const activeAltItem =
+      state.altLoop.status !== "idle" ? state.altLoop.queue[state.altLoop.currentIndex] : null;
     deck.forEach(function (entry, idx) {
+      const isPlayingMatch =
+        activeAltItem && activeAltItem.word === entry.word && state.altLoop.status === "playing";
       const btn = createEl(
         "button",
-        "quick-card-item" + (idx === state.cardIndex ? " is-current" : "")
+        "quick-card-item" +
+          (idx === state.cardIndex ? " is-current" : "") +
+          (isPlayingMatch ? " is-playing" : "")
       );
       btn.type = "button";
       btn.appendChild(createEl("div", "quick-card-en", idx + 1 + ". " + entry.word));
@@ -1492,27 +1556,57 @@
   function updateMiniPlayerBar() {
     const bar = $("miniPlayerBar");
     if (!bar) return;
-    const shouldShow = state.player.status !== "idle" && state.activeTab !== "player";
+
+    const altActive = state.altLoop.status !== "idle";
+    const dlgActive = state.dialogPlayer.status !== "idle";
+    const carActive = state.player.status !== "idle";
+
+    let shouldShow = false;
+    let title = "";
+    let stage = "";
+    let isPlaying = false;
+
+    if (carActive && state.activeTab !== "player") {
+      shouldShow = true;
+      const item = state.player.queue[state.player.currentIndex];
+      const stageLabels = [
+        "1. 英文單字",
+        "2. 停頓思考",
+        "3. 英文複誦",
+        "4. 中文意思",
+        "5. 英文例句",
+        "6. 例句翻譯"
+      ];
+      title = item
+        ? item.word + " (" + (state.player.currentIndex + 1) + "/" + state.player.queue.length + ")"
+        : "耳機輪播";
+      stage = state.player.status === "paused" ? "已暫停" : stageLabels[state.player.stageIndex] || "輪播中";
+      isPlaying = state.player.status === "playing";
+    } else if (altActive && state.activeTab !== "cards") {
+      shouldShow = true;
+      const item = state.altLoop.queue[state.altLoop.currentIndex];
+      title = item
+        ? "📖 " + item.word + " (" + (state.altLoop.currentIndex + 1) + "/" + state.altLoop.queue.length + ")"
+        : "單字例句交替迴圈";
+      stage = state.altLoop.status === "paused" ? "已暫停" : $("altStageText").textContent || "交替迴圈中";
+      isPlaying = state.altLoop.status === "playing";
+    } else if (dlgActive && state.activeTab !== "cards") {
+      shouldShow = true;
+      const active = getActiveScenario();
+      const lines = active && active.dialog ? active.dialog.lines : [];
+      const line = lines[state.dialogPlayer.currentIndex];
+      title = line
+        ? "🎭 第 " + (state.dialogPlayer.currentIndex + 1) + "/" + lines.length + " 句 (" + line.speaker + ")"
+        : "20句 A/B 對話";
+      stage = state.dialogPlayer.status === "paused" ? "已暫停" : "深度解析播報中";
+      isPlaying = state.dialogPlayer.status === "playing";
+    }
+
     bar.hidden = !shouldShow;
     if (!shouldShow) return;
-
-    const item = state.player.queue[state.player.currentIndex];
-    const stageLabels = [
-      "1. 英文單字",
-      "2. 停頓思考",
-      "3. 英文複誦",
-      "4. 中文意思",
-      "5. 英文例句",
-      "6. 例句翻譯"
-    ];
-    $("miniPlayerTitle").textContent = item
-      ? item.word + " (" + (state.player.currentIndex + 1) + "/" + state.player.queue.length + ")"
-      : "耳機輪播";
-    $("miniPlayerStage").textContent =
-      state.player.status === "paused"
-        ? "已暫停"
-        : stageLabels[state.player.stageIndex] || "輪播中";
-    $("miniToggleBtn").textContent = state.player.status === "playing" ? "⏸ 暫停" : "▶ 繼續";
+    $("miniPlayerTitle").textContent = title;
+    $("miniPlayerStage").textContent = stage;
+    $("miniToggleBtn").textContent = isPlaying ? "⏸ 暫停" : "▶ 繼續";
   }
 
   function renderPlayerUI() {
@@ -1593,6 +1687,8 @@
 
   async function runCarouselTrack() {
     stopRepeatPronounce();
+    if (state.altLoop.status !== "idle") stopAltLoop();
+    if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
     clearPlayerTimer();
     stopAllSpeech();
 
@@ -2166,6 +2262,100 @@
       clearInterval(state.camera.tickTimerId);
       state.camera.tickTimerId = null;
     }
+    if (state.camera.snapTimerId) {
+      clearTimeout(state.camera.snapTimerId);
+      state.camera.snapTimerId = null;
+    }
+  }
+
+  function isFrontCameraLabel(label) {
+    return /front|user|facetime|selfie|前/i.test(label || "");
+  }
+
+  function isUltraWideLabel(label) {
+    return /ultra|0\.5|wide|廣角|超廣角/i.test(label || "");
+  }
+
+  function renderCameraLensButtons() {
+    const container = $("cameraLensButtons");
+    if (!container) return;
+    container.innerHTML = "";
+
+    const list = state.camera.devices || [];
+    if (list.length === 0) {
+      container.appendChild(createEl("span", "help-text", "使用系統預設相機"));
+      return;
+    }
+
+    list.forEach(function (dev, idx) {
+      const label = dev.label || "";
+      let tag = "鏡頭 " + (idx + 1);
+      if (isUltraWideLabel(label)) {
+        tag += " (廣角)";
+      } else if (isFrontCameraLabel(label)) {
+        tag += " (前)";
+      }
+      const isActive = dev.deviceId === state.camera.selectedDeviceId;
+      const btn = createEl("button", "btn btn-sm " + (isActive ? "btn-cyan" : "btn-outline"), tag);
+      btn.type = "button";
+      btn.title = label || tag;
+      btn.disabled = state.camera.isRecording || state.camera.isAnalyzing;
+      btn.addEventListener("click", function () {
+        if (state.camera.isRecording || state.camera.isAnalyzing) return;
+        state.camera.selectedDeviceId = dev.deviceId;
+        state.camera.facingMode = isFrontCameraLabel(label) ? "user" : "environment";
+        startCameraStream(dev.deviceId);
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  async function enumerateCameraDevices(preferWideInitial) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const videos = all.filter(function (d) {
+        return d.kind === "videoinput";
+      });
+      // Sort rear/wide lenses before front lenses for easier Lens 1 / 2 / 3 switching
+      videos.sort(function (a, b) {
+        const aFront = isFrontCameraLabel(a.label) ? 1 : 0;
+        const bFront = isFrontCameraLabel(b.label) ? 1 : 0;
+        if (aFront !== bFront) return aFront - bFront;
+        const aWide = isUltraWideLabel(a.label) ? 0 : 1;
+        const bWide = isUltraWideLabel(b.label) ? 0 : 1;
+        return aWide - bWide;
+      });
+      state.camera.devices = videos;
+
+      if (preferWideInitial && !state.camera.selectedDeviceId && videos.length > 0) {
+        const wideDev = videos.find(function (d) {
+          return !isFrontCameraLabel(d.label) && isUltraWideLabel(d.label);
+        });
+        if (wideDev) {
+          state.camera.selectedDeviceId = wideDev.deviceId;
+        }
+      }
+      renderCameraLensButtons();
+    } catch (_) {
+      renderCameraLensButtons();
+    }
+  }
+
+  function showSnapConfirmation(dataUrl) {
+    const overlay = $("cameraSnapOverlay");
+    const img = $("cameraSnapImg");
+    if (!overlay || !img) return;
+    if (state.camera.snapTimerId) {
+      clearTimeout(state.camera.snapTimerId);
+    }
+    img.src = dataUrl;
+    overlay.hidden = false;
+    state.camera.snapTimerId = setTimeout(function () {
+      overlay.hidden = true;
+      img.src = "";
+      state.camera.snapTimerId = null;
+    }, 1200);
   }
 
   function formatMmSs(totalSec) {
@@ -2246,7 +2436,7 @@
     updateCameraControlsUI();
   }
 
-  async function startCameraStream() {
+  async function startCameraStream(deviceIdOverride) {
     stopCameraStream();
     const errorBox = $("cameraErrorBox");
     errorBox.hidden = true;
@@ -2259,20 +2449,71 @@
     }
 
     try {
+      const targetDeviceId = deviceIdOverride || state.camera.selectedDeviceId;
+      const videoConstraints = targetDeviceId
+        ? {
+            deviceId: { exact: targetDeviceId },
+            aspectRatio: { ideal: 4 / 3 },
+            width: { ideal: 1280 }
+          }
+        : {
+            facingMode: { ideal: state.camera.facingMode },
+            aspectRatio: { ideal: 4 / 3 },
+            width: { ideal: 1280 }
+          };
+
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: state.camera.facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
+        video: videoConstraints,
         audio: false
       });
       state.camera.stream = stream;
+
+      const track = stream.getVideoTracks()[0];
+      if (track) {
+        const settings = track.getSettings ? track.getSettings() : {};
+        if (settings.deviceId) {
+          state.camera.selectedDeviceId = settings.deviceId;
+        }
+        // Apply widest zoom supported by hardware (min zoom or 1.0)
+        const zoomBadge = $("cameraZoomBadge");
+        try {
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+          if (caps && caps.zoom) {
+            const minZoom = typeof caps.zoom.min === "number" ? caps.zoom.min : 1.0;
+            const targetZoom = Math.min(minZoom, 1.0);
+            await track.applyConstraints({ advanced: [{ zoom: targetZoom }] });
+            if (zoomBadge) zoomBadge.textContent = "廣角倍率 " + targetZoom.toFixed(1) + "x";
+          } else if (zoomBadge) {
+            zoomBadge.textContent = "原生比例 1.0x";
+          }
+        } catch (_) {
+          if (zoomBadge) zoomBadge.textContent = "原生視野";
+        }
+      }
+
       const videoEl = $("cameraVideo");
       videoEl.srcObject = stream;
       await videoEl.play();
+
+      const prevWideChoice = state.camera.selectedDeviceId;
+      await enumerateCameraDevices(!targetDeviceId);
+      if (
+        !targetDeviceId &&
+        state.camera.selectedDeviceId &&
+        state.camera.selectedDeviceId !== prevWideChoice
+      ) {
+        // Automatically switch to detected ultra-wide lens on initial launch
+        await startCameraStream(state.camera.selectedDeviceId);
+        return;
+      }
+
       updateCameraControlsUI();
     } catch (err) {
+      if (deviceIdOverride) {
+        // Retry without exact deviceId constraint if hardware rejected specific lens
+        state.camera.selectedDeviceId = "";
+        return startCameraStream("");
+      }
       errorBox.hidden = false;
       $("cameraErrorMsg").textContent =
         "無法開啟相機鏡頭，請允許相機權限或切換裝置 (" + (err.message || err.name) + ")";
@@ -2334,6 +2575,7 @@
     }
     state.camera.frames.push(frame);
     renderCameraThumbs();
+    showSnapConfirmation(frame.dataUrl);
     return true;
   }
 
@@ -2408,8 +2650,9 @@
 
   async function switchCameraFacing() {
     if (state.camera.isRecording || state.camera.isAnalyzing) return;
+    state.camera.selectedDeviceId = "";
     state.camera.facingMode = state.camera.facingMode === "environment" ? "user" : "environment";
-    await startCameraStream();
+    await startCameraStream("");
   }
 
   function clearCameraFrames() {
@@ -2425,6 +2668,7 @@
     state.camera.elapsedSec = 0;
     state.camera.isAnalyzing = false;
     $("cameraLoadingOverlay").hidden = true;
+    $("cameraSnapOverlay").hidden = true;
     openModal("cameraModal");
     renderCameraThumbs();
     startCameraStream();
@@ -2435,10 +2679,11 @@
     state.camera.frames = [];
     state.camera.isAnalyzing = false;
     $("cameraLoadingOverlay").hidden = true;
+    $("cameraSnapOverlay").hidden = true;
     closeModal("cameraModal");
   }
 
-  async function callGeminiVisionFallback(frames, note) {
+  async function callGeminiVisionFallback(frames, note, targetCount) {
     const apiKey = state.settings.geminiApiKey.trim();
     if (!apiKey) return null;
 
@@ -2449,8 +2694,10 @@
       ":generateContent?key=" +
       encodeURIComponent(apiKey);
 
+    const countTarget = targetCount || 20;
     const promptText = [
       "Analyze these real-world photos/frames and create a practical English learning scenario pack for Traditional Chinese (Taiwan) learners.",
+      "Generate " + countTarget + " layered items (visual objects -> scene extensions -> practical daily phrases).",
       note ? "User context note: " + note : "",
       "Return ONLY valid JSON:",
       '{ "title": "簡短中文情境名稱", "subtitle": "一句話情境說明", "category": "場景拍攝", "items": [{ "word": "...", "partOfSpeech": "noun/phrase/verb", "meaningZh": "繁體中文意思", "exampleEn": "natural English sentence", "exampleZh": "繁體中文翻譯" }] }'
@@ -2512,13 +2759,18 @@
     const note = $("cameraNoteInput").value.trim();
     const customTitle = $("cameraTitleInput") ? $("cameraTitleInput").value.trim() : "";
     const focusTag = $("cameraFocusTagSelect") ? $("cameraFocusTagSelect").value : "";
+    const targetCount = $("cameraTargetCountSelect")
+      ? Number($("cameraTargetCountSelect").value) || 20
+      : 20;
+    loadingText.textContent =
+      "正在上傳 " + state.camera.frames.length + " 張畫面，生成 " + targetCount + " 組單字＋例句...";
     const framesCopy = state.camera.frames.slice();
 
     try {
       let analyzed = null;
       let savedInGasAlready = false;
 
-      // 1. Primary path: GAS Cloud Vision Relay (v004 expects dataUrl images + sceneNote + sceneTitle + focusTag)
+      // 1. Primary path: GAS Cloud Vision Relay (v005 supports targetCount 10-50)
       if (getGasUrl()) {
         try {
           const gasRes = await gasPost({
@@ -2528,7 +2780,8 @@
             }),
             sceneNote: note,
             sceneTitle: customTitle,
-            focusTag: focusTag
+            focusTag: focusTag,
+            targetCount: targetCount
           });
           const candidate =
             (gasRes && gasRes.scenario) || extractJsonFromRelay(gasRes);
@@ -2549,7 +2802,8 @@
       if (!analyzed && state.settings.geminiApiKey.trim()) {
         analyzed = await callGeminiVisionFallback(
           framesCopy,
-          [focusTag, note].filter(Boolean).join(" / ")
+          [focusTag, note].filter(Boolean).join(" / "),
+          targetCount
         );
       }
 
@@ -2761,6 +3015,470 @@
   }
 
   // =========================================================================
+  // Dedicated Headphone Hearing Loop Console (v005)
+  // 1. Word + Example Alternating Loop (4 independent repeat counts + loopAll)
+  // 2. 20-Line A/B Scenario Dialog Generator & Deep Q&A Player
+  // =========================================================================
+  function switchHearingConsoleTab(tabName) {
+    const isAlt = tabName === "alt";
+    $("consolePaneAlt").hidden = !isAlt;
+    $("consolePaneDialog").hidden = isAlt;
+    $("consoleTabAltBtn").className = "btn btn-sm " + (isAlt ? "btn-cyan" : "btn-outline");
+    $("consoleTabDialogBtn").className = "btn btn-sm " + (!isAlt ? "btn-cyan" : "btn-outline");
+  }
+
+  function buildAltLoopQueue() {
+    let pool = [];
+    if (state.altLoop.scope === "favorites") {
+      pool = state.favorites.slice();
+    } else {
+      const active = getActiveScenario();
+      pool = active ? active.items.slice() : [];
+      if (state.altLoop.scope !== "all") {
+        const limit = parseInt(state.altLoop.scope, 10);
+        if (limit > 0) pool = pool.slice(0, limit);
+      }
+    }
+    state.altLoop.queue = pool;
+    if (state.altLoop.currentIndex >= pool.length) {
+      state.altLoop.currentIndex = 0;
+    }
+    return pool;
+  }
+
+  function clearAltLoopTimer() {
+    if (state.altLoop.timerId) {
+      clearTimeout(state.altLoop.timerId);
+      state.altLoop.timerId = null;
+    }
+  }
+
+  function delayAltWithSession(ms, session) {
+    return new Promise(function (resolve) {
+      clearAltLoopTimer();
+      state.altLoop.timerId = setTimeout(function () {
+        resolve(session === state.altLoop.sessionId && state.altLoop.status === "playing");
+      }, ms);
+    });
+  }
+
+  function renderAltLoopUI() {
+    const badge = $("altStatusBadge");
+    const btn = $("altPlayPauseBtn");
+    if (!badge || !btn) return;
+
+    const statusMap = {
+      idle: "待機中",
+      playing: "🎧 交替迴圈播報中",
+      paused: "⏸ 已暫停"
+    };
+    badge.textContent = statusMap[state.altLoop.status] || "待機中";
+    if (state.altLoop.status === "playing") {
+      btn.textContent = "⏸ 暫停迴圈";
+      btn.className = "btn btn-amber";
+    } else if (state.altLoop.status === "paused") {
+      btn.textContent = "▶ 繼續迴圈";
+      btn.className = "btn btn-green";
+    } else {
+      btn.textContent = "▶ 開始交替迴圈";
+      btn.className = "btn btn-green";
+    }
+
+    const q = state.altLoop.queue.length ? state.altLoop.queue : buildAltLoopQueue();
+    const item = q[state.altLoop.currentIndex];
+    if (state.altLoop.status === "idle") {
+      $("altNowText").textContent = item
+        ? "共 " + q.length + " 題待播｜第一題：" + item.word + "（" + item.meaningZh + "）"
+        : "目前範圍沒有題目";
+      $("altStageText").textContent = "準備就緒";
+    } else if (item) {
+      $("altNowText").textContent =
+        "第 " + (state.altLoop.currentIndex + 1) + "/" + q.length + " 題：" + item.word + " — " + item.meaningZh;
+    }
+
+    renderFlashcardSection();
+    updateMiniPlayerBar();
+  }
+
+  async function runAltLoopTrack() {
+    stopRepeatPronounce();
+    if (state.player.status !== "idle") stopCarouselPlayer();
+    if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
+    clearAltLoopTimer();
+    stopAllSpeech();
+
+    const queue = buildAltLoopQueue();
+    if (queue.length === 0) {
+      showToast("目前所選輪播範圍沒有單字", "warn");
+      stopAltLoop();
+      return;
+    }
+
+    const session = ++state.altLoop.sessionId;
+    const item = queue[state.altLoop.currentIndex];
+    if (!item) return;
+
+    state.altLoop.status = "playing";
+    updateMediaSession(item);
+    renderAltLoopUI();
+
+    const isAlive = function () {
+      return session === state.altLoop.sessionId && state.altLoop.status === "playing";
+    };
+
+    const stages = [
+      { label: "1. 英文單字", text: item.word, lang: "en-US", times: state.altLoop.wordRepeat },
+      { label: "2. 單字中文", text: item.meaningZh, lang: "zh-TW", times: state.altLoop.meaningRepeat },
+      { label: "3. 英文例句", text: item.exampleEn, lang: "en-US", times: state.altLoop.exampleRepeat },
+      { label: "4. 例句中文", text: item.exampleZh, lang: "zh-TW", times: state.altLoop.exampleZhRepeat }
+    ];
+
+    for (let s = 0; s < stages.length; s += 1) {
+      const st = stages[s];
+      if (!st.text || st.times <= 0) continue;
+
+      for (let r = 1; r <= st.times; r += 1) {
+        if (!isAlive()) return;
+        $("altStageText").textContent = st.label + " (" + r + "/" + st.times + ")";
+        updateMiniPlayerBar();
+        await speakText(st.text, st.lang, state.altLoop.rate);
+        if (!isAlive()) return;
+        if (r < st.times) {
+          if (!(await delayAltWithSession(450, session))) return;
+        }
+      }
+
+      if (!(await delayAltWithSession(state.altLoop.pauseMs, session))) return;
+    }
+
+    if (state.altLoop.currentIndex + 1 < queue.length) {
+      state.altLoop.currentIndex += 1;
+      runAltLoopTrack();
+    } else if (state.altLoop.loopAll) {
+      state.altLoop.currentIndex = 0;
+      showToast("交替迴圈已播完最後一題，自動回到第 1 題循環 🔁", "success");
+      runAltLoopTrack();
+    } else {
+      stopAltLoop();
+      showToast("單字＋例句交替迴圈已全部播放完畢！🎉", "success");
+    }
+  }
+
+  function startAltLoop() {
+    acquireWakeLock();
+    runAltLoopTrack();
+  }
+
+  function pauseAltLoop() {
+    state.altLoop.sessionId += 1;
+    state.altLoop.status = "paused";
+    clearAltLoopTimer();
+    stopAllSpeech();
+    releaseWakeLock();
+    renderAltLoopUI();
+  }
+
+  function stopAltLoop() {
+    state.altLoop.sessionId += 1;
+    state.altLoop.status = "idle";
+    state.altLoop.currentIndex = 0;
+    clearAltLoopTimer();
+    stopAllSpeech();
+    releaseWakeLock();
+    renderAltLoopUI();
+  }
+
+  function prevAltLoop() {
+    const q = buildAltLoopQueue();
+    if (!q.length) return;
+    state.altLoop.currentIndex = (state.altLoop.currentIndex - 1 + q.length) % q.length;
+    if (state.altLoop.status === "playing") {
+      runAltLoopTrack();
+    } else {
+      renderAltLoopUI();
+    }
+  }
+
+  function nextAltLoop() {
+    const q = buildAltLoopQueue();
+    if (!q.length) return;
+    state.altLoop.currentIndex = (state.altLoop.currentIndex + 1) % q.length;
+    if (state.altLoop.status === "playing") {
+      runAltLoopTrack();
+    } else {
+      renderAltLoopUI();
+    }
+  }
+
+  // --- 20-Line A/B Scenario Dialog & Deep Q&A Player ---
+  function clearDialogTimer() {
+    if (state.dialogPlayer.timerId) {
+      clearTimeout(state.dialogPlayer.timerId);
+      state.dialogPlayer.timerId = null;
+    }
+  }
+
+  function delayDialogWithSession(ms, session) {
+    return new Promise(function (resolve) {
+      clearDialogTimer();
+      state.dialogPlayer.timerId = setTimeout(function () {
+        resolve(session === state.dialogPlayer.sessionId && state.dialogPlayer.status === "playing");
+      }, ms);
+    });
+  }
+
+  function renderDialogSection() {
+    const active = getActiveScenario();
+    const dialog = active && active.dialog;
+    const lines = dialog && Array.isArray(dialog.lines) ? dialog.lines : [];
+
+    const badge = $("dialogStatusBadge");
+    const progBadge = $("dialogProgressBadge");
+    const nowText = $("dialogNowText");
+    const playBtn = $("dialogPlayPauseBtn");
+    const listEl = $("dialogLinesList");
+    if (!listEl) return;
+
+    if (lines.length === 0) {
+      badge.textContent = "尚未生成 20 句對話";
+      badge.className = "badge badge-amber";
+      progBadge.textContent = "0 / 0 句";
+      nowText.textContent = "點擊上方「✨ 一鍵生成 20 句 A/B 對話與逐句解析」建立專屬雙人深度對話";
+      playBtn.disabled = true;
+      listEl.innerHTML = "";
+      listEl.appendChild(
+        createEl(
+          "div",
+          "dialog-empty-box",
+          "目前情境尚無 20 句 A/B 情境對話，點擊上方按鈕即可由 GAS 雲端生成並同步至 Google Sheets Dialogs 分頁。"
+        )
+      );
+      updateMiniPlayerBar();
+      return;
+    }
+
+    playBtn.disabled = false;
+    badge.textContent = "已載入 " + lines.length + " 句 A/B 對話";
+    badge.className = "badge badge-green";
+
+    if (state.dialogPlayer.status === "playing") {
+      playBtn.textContent = "⏸ 暫停對話播報";
+      playBtn.className = "btn btn-amber";
+    } else if (state.dialogPlayer.status === "paused") {
+      playBtn.textContent = "▶ 繼續對話播報";
+      playBtn.className = "btn btn-green";
+    } else {
+      playBtn.textContent = "▶ 開始 20 句播報";
+      playBtn.className = "btn btn-green";
+    }
+
+    const idx = Math.min(state.dialogPlayer.currentIndex, lines.length - 1);
+    const cur = lines[idx];
+    progBadge.textContent = idx + 1 + " / " + lines.length + " 句";
+    nowText.textContent = cur ? "[" + cur.speaker + "] " + cur.en + " — " + cur.zh : "";
+
+    listEl.innerHTML = "";
+    lines.forEach(function (line, lineIdx) {
+      const isPlayingLine = state.dialogPlayer.status !== "idle" && lineIdx === idx;
+      const card = createEl("div", "dialog-line-card" + (isPlayingLine ? " is-playing" : ""));
+
+      const head = createEl("div", "dialog-line-head");
+      const spBadge = createEl(
+        "span",
+        "badge " + (line.speaker === "B" ? "dialog-speaker-b" : "dialog-speaker-a"),
+        "第 " + (lineIdx + 1) + " 句 · 角色 " + line.speaker
+      );
+      head.appendChild(spBadge);
+      head.appendChild(createEl("span", "help-text", isPlayingLine ? "🔊 播報中" : "點擊跳播"));
+      card.appendChild(head);
+
+      card.appendChild(createEl("div", "dialog-line-en", line.en));
+      card.appendChild(createEl("div", "dialog-line-zh", line.zh));
+      card.appendChild(createEl("div", "dialog-line-analysis", "💡 逐句問答解析：" + line.analysis));
+
+      card.addEventListener("click", function () {
+        state.dialogPlayer.currentIndex = lineIdx;
+        startDialogPlayer();
+      });
+
+      listEl.appendChild(card);
+    });
+
+    updateMiniPlayerBar();
+  }
+
+  async function generateScenarioDialog() {
+    const active = getActiveScenario();
+    if (!active || state.dialogPlayer.isGenerating) return;
+
+    state.dialogPlayer.isGenerating = true;
+    const btn = $("generateDialogBtn");
+    btn.disabled = true;
+    btn.textContent = "⏳ AI 正在生成 20 句 A/B 對話與逐句解析...";
+
+    try {
+      let rawDialog = null;
+
+      if (getGasUrl()) {
+        const gasRes = await gasPost({
+          action: "generateDialog",
+          scenario: window.ScenarioLibrary.toGasScenario(active)
+        });
+        rawDialog =
+          (gasRes && (gasRes.dialog || (gasRes.scenario && gasRes.scenario.dialog) || gasRes.lines)) ||
+          extractJsonFromRelay(gasRes);
+      } else if (state.settings.geminiApiKey.trim()) {
+        const wordsPreview = (active.items || [])
+          .slice(0, 15)
+          .map(function (it) {
+            return it.word + " (" + it.meaningZh + ")";
+          })
+          .join(", ");
+        const prompt = [
+          "Create a 20-line A/B English conversation (10 turns, Speaker A asks/starts, Speaker B replies) for scenario: " + active.title,
+          "Vocabulary reference: " + wordsPreview,
+          "For EVERY single line, include deep Traditional Chinese Q&A analysis (what was asked/answered, why it is phrased this way, and alternative expressions).",
+          'Return ONLY valid JSON: {"title":"...","lines":[{"speaker":"A","en":"...","zh":"...","analysis":"..."}]}'
+        ].join("\n");
+        rawDialog = await callGeminiJson(prompt);
+      } else {
+        throw new Error("需要連線 GAS 或填入 Gemini API Key 才能生成 20 句對話");
+      }
+
+      const normDialog = window.ScenarioLibrary.normalizeDialog(rawDialog);
+      if (!normDialog || normDialog.lines.length === 0) {
+        throw new Error("未取得有效對話內容");
+      }
+
+      active.dialog = normDialog;
+      saveDialogToCache(active.id, normDialog);
+      if (active.source !== "builtin") {
+        saveCustomScenarios();
+        pushScenarioToCloud(active);
+      }
+      state.dialogPlayer.currentIndex = 0;
+      renderDialogSection();
+      showToast("已成功生成 " + normDialog.lines.length + " 句 A/B 情境對話與深度解析！🎉", "success");
+    } catch (err) {
+      showToast("生成 20 句對話失敗：" + err.message, "error");
+    } finally {
+      state.dialogPlayer.isGenerating = false;
+      btn.disabled = false;
+      btn.textContent = "✨ 一鍵生成 20 句 A/B 對話與逐句解析";
+    }
+  }
+
+  async function runDialogTrack() {
+    stopRepeatPronounce();
+    if (state.player.status !== "idle") stopCarouselPlayer();
+    if (state.altLoop.status !== "idle") stopAltLoop();
+    clearDialogTimer();
+    stopAllSpeech();
+
+    const active = getActiveScenario();
+    const lines = active && active.dialog ? active.dialog.lines : [];
+    if (lines.length === 0) {
+      showToast("請先生成 20 句 A/B 對話", "warn");
+      stopDialogPlayer();
+      return;
+    }
+
+    const session = ++state.dialogPlayer.sessionId;
+    const line = lines[state.dialogPlayer.currentIndex];
+    if (!line) return;
+
+    state.dialogPlayer.status = "playing";
+    renderDialogSection();
+
+    const isAlive = function () {
+      return session === state.dialogPlayer.sessionId && state.dialogPlayer.status === "playing";
+    };
+
+    const mode = state.dialogPlayer.mode;
+    const rate = state.dialogPlayer.rate;
+
+    // 1. 英文原句
+    await speakText(line.en, "en-US", rate);
+    if (!isAlive()) return;
+
+    if (mode !== "en") {
+      if (!(await delayDialogWithSession(450, session))) return;
+      // 2. 中文翻譯
+      await speakText(line.zh, "zh-TW", rate);
+      if (!isAlive()) return;
+    }
+
+    if (mode === "deep" && line.analysis) {
+      if (!(await delayDialogWithSession(500, session))) return;
+      // 3. 逐句問答深度解析
+      await speakText(line.analysis, "zh-TW", rate);
+      if (!isAlive()) return;
+    }
+
+    if (!(await delayDialogWithSession(state.dialogPlayer.pauseMs, session))) return;
+
+    if (state.dialogPlayer.currentIndex + 1 < lines.length) {
+      state.dialogPlayer.currentIndex += 1;
+      runDialogTrack();
+    } else if (state.dialogPlayer.loop) {
+      state.dialogPlayer.currentIndex = 0;
+      showToast("20 句對話播報完畢，自動回到第 1 句重複循環 🔁", "success");
+      runDialogTrack();
+    } else {
+      stopDialogPlayer();
+      showToast("20 句 A/B 情境對話已全部播放完畢！🎉", "success");
+    }
+  }
+
+  function startDialogPlayer() {
+    acquireWakeLock();
+    runDialogTrack();
+  }
+
+  function pauseDialogPlayer() {
+    state.dialogPlayer.sessionId += 1;
+    state.dialogPlayer.status = "paused";
+    clearDialogTimer();
+    stopAllSpeech();
+    releaseWakeLock();
+    renderDialogSection();
+  }
+
+  function stopDialogPlayer() {
+    state.dialogPlayer.sessionId += 1;
+    state.dialogPlayer.status = "idle";
+    state.dialogPlayer.currentIndex = 0;
+    clearDialogTimer();
+    stopAllSpeech();
+    releaseWakeLock();
+    renderDialogSection();
+  }
+
+  function prevDialogLine() {
+    const active = getActiveScenario();
+    const lines = active && active.dialog ? active.dialog.lines : [];
+    if (!lines.length) return;
+    state.dialogPlayer.currentIndex = (state.dialogPlayer.currentIndex - 1 + lines.length) % lines.length;
+    if (state.dialogPlayer.status === "playing") {
+      runDialogTrack();
+    } else {
+      renderDialogSection();
+    }
+  }
+
+  function nextDialogLine() {
+    const active = getActiveScenario();
+    const lines = active && active.dialog ? active.dialog.lines : [];
+    if (!lines.length) return;
+    state.dialogPlayer.currentIndex = (state.dialogPlayer.currentIndex + 1) % lines.length;
+    if (state.dialogPlayer.status === "playing") {
+      runDialogTrack();
+    } else {
+      renderDialogSection();
+    }
+  }
+
+  // =========================================================================
   // Event Wiring & Bootstrap
   // =========================================================================
   function bindEvents() {
@@ -2941,13 +3659,100 @@
     $("playerPrevBtn").addEventListener("click", prevCarouselTrack);
 
     $("miniToggleBtn").addEventListener("click", function () {
-      if (state.player.status === "playing") {
+      if (state.altLoop.status === "playing") {
+        pauseAltLoop();
+      } else if (state.altLoop.status === "paused") {
+        startAltLoop();
+      } else if (state.dialogPlayer.status === "playing") {
+        pauseDialogPlayer();
+      } else if (state.dialogPlayer.status === "paused") {
+        startDialogPlayer();
+      } else if (state.player.status === "playing") {
         pauseCarouselPlayer();
       } else {
         startCarouselPlayer();
       }
     });
-    $("miniStopBtn").addEventListener("click", stopCarouselPlayer);
+    $("miniStopBtn").addEventListener("click", function () {
+      if (state.altLoop.status !== "idle") stopAltLoop();
+      if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
+      if (state.player.status !== "idle") stopCarouselPlayer();
+    });
+
+    // v005 Dedicated Headphone Hearing Loop Console Events
+    $("consoleTabAltBtn").addEventListener("click", function () {
+      switchHearingConsoleTab("alt");
+    });
+    $("consoleTabDialogBtn").addEventListener("click", function () {
+      switchHearingConsoleTab("dialog");
+    });
+
+    $("altWordRepeat").addEventListener("change", function (ev) {
+      state.altLoop.wordRepeat = parseInt(ev.target.value, 10);
+    });
+    $("altMeaningRepeat").addEventListener("change", function (ev) {
+      state.altLoop.meaningRepeat = parseInt(ev.target.value, 10);
+    });
+    $("altExampleRepeat").addEventListener("change", function (ev) {
+      state.altLoop.exampleRepeat = parseInt(ev.target.value, 10);
+    });
+    $("altExampleZhRepeat").addEventListener("change", function (ev) {
+      state.altLoop.exampleZhRepeat = parseInt(ev.target.value, 10);
+    });
+    $("altScopeSelect").addEventListener("change", function (ev) {
+      state.altLoop.scope = ev.target.value;
+      state.altLoop.currentIndex = 0;
+      buildAltLoopQueue();
+      renderAltLoopUI();
+    });
+    $("altPauseSelect").addEventListener("change", function (ev) {
+      state.altLoop.pauseMs = parseInt(ev.target.value, 10) || 1000;
+    });
+    $("altRateRange").addEventListener("input", function (ev) {
+      const val = parseFloat(ev.target.value);
+      state.altLoop.rate = val;
+      $("altRateValue").textContent = val.toFixed(2) + "x";
+    });
+    $("altLoopAllCheck").addEventListener("change", function (ev) {
+      state.altLoop.loopAll = ev.target.checked;
+    });
+    $("altPlayPauseBtn").addEventListener("click", function () {
+      if (state.altLoop.status === "playing") {
+        pauseAltLoop();
+      } else {
+        startAltLoop();
+      }
+    });
+    $("altStopBtn").addEventListener("click", stopAltLoop);
+    $("altPrevBtn").addEventListener("click", prevAltLoop);
+    $("altNextBtn").addEventListener("click", nextAltLoop);
+
+    // 20-Line A/B Dialog Player Events
+    $("generateDialogBtn").addEventListener("click", generateScenarioDialog);
+    $("dialogPlayModeSelect").addEventListener("change", function (ev) {
+      state.dialogPlayer.mode = ev.target.value;
+    });
+    $("dialogPauseSelect").addEventListener("change", function (ev) {
+      state.dialogPlayer.pauseMs = parseInt(ev.target.value, 10) || 1000;
+    });
+    $("dialogRateRange").addEventListener("input", function (ev) {
+      const val = parseFloat(ev.target.value);
+      state.dialogPlayer.rate = val;
+      $("dialogRateValue").textContent = val.toFixed(2) + "x";
+    });
+    $("dialogLoopCheck").addEventListener("change", function (ev) {
+      state.dialogPlayer.loop = ev.target.checked;
+    });
+    $("dialogPlayPauseBtn").addEventListener("click", function () {
+      if (state.dialogPlayer.status === "playing") {
+        pauseDialogPlayer();
+      } else {
+        startDialogPlayer();
+      }
+    });
+    $("dialogStopBtn").addEventListener("click", stopDialogPlayer);
+    $("dialogPrevBtn").addEventListener("click", prevDialogLine);
+    $("dialogNextBtn").addEventListener("click", nextDialogLine);
 
     // YouTube Parser
     $("ytUrlInput").addEventListener("input", updateYoutubePreviewBanner);
@@ -3052,6 +3857,8 @@
         return;
       }
       stopCarouselPlayer();
+      stopAltLoop();
+      stopDialogPlayer();
       stopRepeatPronounce();
       Object.values(STORAGE_KEYS).forEach(function (k) {
         localStorage.removeItem(k);
@@ -3082,6 +3889,8 @@
     renderChatPromptChips();
     renderChatMessages();
     renderFlashcardSection();
+    renderAltLoopUI();
+    renderDialogSection();
     rebuildPlayerQueue();
   }
 

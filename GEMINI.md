@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
-> **版號標記**：`第004版`  
-> **最後更新**：`2026/11/29 15:31`  
+> **版號標記**：`第005版`  
+> **最後更新**：`2026/11/29 15:53`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -12,16 +12,16 @@
 2. **專案定位**：跨平台（手機直向／橫向、平板、桌面瀏覽器）免安裝純前端響應式 Web App，聚焦「真實生活情境英語對話、雙語字卡記憶、耳機無間斷語音輪播、YouTube 教學影片解析匯入」。
 3. **視覺與使用體驗規範**：
    - **高對比深色科技風格**：主背景 `#383838`（深石板灰），搭配卡片層次 `#2B2B2B` / `#424242`、亮青 `#00E5FF`、翠綠 `#2ED573`、琥珀金 `#FF9F43` 與純白 `#FFFFFF` 文字，確保戶外與夜間學習清晰不刺眼。
-   - **版號浮水印**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`第004版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
+   - **版號浮水印**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`第005版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
    - **防背景縮放鎖定**：透過 Viewport `user-scalable=no`、CSS `touch-action: pan-y` / `manipulation` 與 JS 多點觸控／手勢／雙擊放大攔截，確保行動裝置操作時不誤觸背景縮放跑版。
 4. **核心功能模組**：
-   - **情境選擇與擴充面板 ＋ 雲端雙向同步**：預設串接 `DEFAULT_GAS_URL`（Google Apps Script v004 中繼與 Google Sheets `Scenarios`／`Cards` 試算表），透過 `ScenarioLibrary.toGasScenario` / `normalizeScenario` 雙向對齊 `cards`（含 `meaning`、`example`、`note`、`starred`）與 `chatHistory`；支援 `saveScenario`、`deleteScenario`（`scenarioId`）與 `toggleStar` 單卡雲端收藏同步。
-   - **「✨ AI 共創情境」討論與定案引擎**：支援 GAS v004 `scenarioDiscuss`（`finalize: false` 多輪討論微調 ＋ `finalize: true` 一鍵定案生成雙語字卡），並完整保留既有情境之 `chatHistory` 供後續接續擴充。
-   - **「📷 場景拍攝」多模態學習模組**：支援前後鏡頭切換、學習焦點標籤（`focusTag`）、自訂名稱（`sceneTitle`）與備註（`sceneNote`）、拍照最多 `10` 張與錄影最長 `60` 秒／每 `5` 秒自動抽幀；以完整 Data URL（`data:image/jpeg;base64,...`）送交 GAS v004 `analyzeScene`，送出或關閉時自動釋放相機與 RAM。
-   - **雙語互動對話區**：整合語音辨識與文字輸入，串接 GAS v004 `chat`（對齊 `enReply` / `zhReply` / `exampleEn` / `exampleZh` / `vocabNotes`），強制輸出標準四段結構並支援離線降級。
-   - **標準雙語字卡與重複練習區**：支援 3D 翻面記憶、提示便籤（`note`）、單句重複發音（1x / 3x / 5x / 無限循環）、雲端同步星號練習清單。
-   - **耳機自動輪播聽力播放器**：支援 `10 / 30 / 50 / 全部` 題數與 `speechSynthesis.onend` 精準 6 段序列朗讀＋Media Session 整合。
-   - **YouTube 教學影片解析匯入模組**：支援連結與字幕／逐字稿離線切分，並串接 GAS v004 `analyzeYoutube` 直接於雲端萃取並建立學習包。
+   - **情境選擇與擴充面板 ＋ 雲端雙向同步**：預設串接 `DEFAULT_GAS_URL`（Google Apps Script 中繼與 Google Sheets `Scenarios`／`Cards`／`Dialogs` 試算表），透過 `ScenarioLibrary.toGasScenario` / `normalizeScenario` / `normalizeDialog` 雙向對齊 `cards`、`chatHistory` 與 20 句 `dialog`。
+   - **「✨ AI 共創情境」討論與定案引擎**：支援 GAS `scenarioDiscuss`（`finalize: false` 多輪討論微調 ＋ `finalize: true` 一鍵定案生成雙語字卡），並完整保留既有情境之 `chatHistory` 供後續接續擴充。
+   - **「📷 場景拍攝」廣角多鏡頭與零偏差模組**：透過 `enumerateDevices()` 動態列舉並優先啟用超廣角／廣角實體鏡頭（`鏡頭 1 / 鏡頭 2 / 鏡頭 3`）並套用最小 `zoom`；預覽採用 `object-fit: contain` 等比呈現＋中央對準十字準星（`＋`）＋拍後 `1.2` 秒原位疊加確認，支援 `10 / 20 / 30 / 50` 組分層生成數量（`targetCount`）與 1 分鐘每 5 秒輕量抽幀。
+   - **「🎧 耳機聽力迴圈控制台」（單字＋例句交替迴圈 ＆ 20 句 A/B 對話深度解析）**：
+     - **單字＋例句交替迴圈**：依序播報 `英文單字 ➔ 單字中文 ➔ 英文例句 ➔ 例句中文`，支援 4 項獨立「念幾次」（`0/1/2/3`）、段間停頓、語速與播完最後一題自動回到第 1 題全部循環。
+     - **20 句 A/B 對話與逐句問答解析**：串接 GAS `generateDialog` 生成 A/B 各 10 句（共 20 句）與逐句問答深度解析，支援深度解析／快速連貫／純英文模式與重複循環播放（約 10–15 分鐘聽力輸入）。
+   - **雙語互動對話區、標準雙語字卡、耳機輪播聽力播放器與 YouTube 解析匯入**：完整保留並與雲端雙向同步。
 
 ---
 
@@ -126,6 +126,7 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
+| `#005（第005版）` | `2026/11/29 15:53` | `PENDING_COMMIT` | 實戰體驗全面升級：新增 `enumerateDevices()` 廣角多鏡頭切換（`鏡頭 1 / 2 / 3`＋最小 `zoom`）、`object-fit: contain` 等比預覽＋中央十字準星＋拍後 1.2 秒原位疊加核對層消除拍攝落差；支援 `10 / 20 / 30 / 50` 組場景單字例句生成（`targetCount`）；新增「🎧 耳機聽力迴圈控制台」含四段獨立次數之「單字＋例句交替迴圈（全部自動回到第1題循環）」與「20 句 A/B 情境對話生成（`generateDialog`）＆ 逐句問答深度解析循環播放」；版本浮水印更新為 `第005版`。 |
 | `#004（第004版）` | `2026/11/29 15:31` | `5f1c9cb` | GAS v004 全協定對齊與 AI 情境共創升級：新增「✨ AI 共創情境」討論視窗（對接 `scenarioDiscuss` 多輪討論與定案生成＋`chatHistory` 延續）；完全對齊 GAS v004 資料欄位（`cards`、`meaning`、`example`、`note`、`starred`、`toggleStar`、`deleteScenario.scenarioId`、`analyzeYoutube`、`chat` 回傳格式、`analyzeScene` Data URL＋`focusTag`＋`sceneTitle`）；版本浮水印更新為 `第004版`。 |
 | `#003（第003版）` | `2026/11/29 15:12` | `560dfb6` | 核心升級：內建 `DEFAULT_GAS_URL` 串接 Google Sheets 雙向雲端同步（CORS `text/plain` + `redirect: 'follow'`）與安全 AI 中繼（免重複填 API Key）；新增「📷 場景拍攝」多模態相機工作台（支援拍照最多 10 張、1 分鐘每 5 秒輕量抽幀、Canvas ≤1024px / JPEG ≤150KB 壓縮、零本機儲存與自動釋放鏡頭記憶體）；版本浮水印更新為 `第003版`。 |
 | `#002（第002版）` | `2026/11/29 14:46` | `51082af` | 體驗優化：將版本浮水印統一固定於畫面左下角（`bottom: 12px; left: 12px;`）並由 `app.js` 同步渲染時間；鎖定行動裝置 Viewport 與 CSS／JS 防雙指縮放及雙擊放大機制，確保快速操作與字卡翻轉不跑版。 |
