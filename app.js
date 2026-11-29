@@ -6,6 +6,11 @@
 (function () {
   "use strict";
 
+  const APP_META = {
+    version: "第002版",
+    updatedAt: "2026/11/29 14:46"
+  };
+
   const STORAGE_KEYS = {
     CUSTOM_SCENARIOS: "ai_eng_custom_scenarios_v1",
     ACTIVE_SCENARIO_ID: "ai_eng_active_scenario_v1",
@@ -2057,7 +2062,62 @@
     rebuildPlayerQueue();
   }
 
+  function renderVersionWatermark() {
+    const watermark = $("versionWatermark");
+    if (watermark) {
+      watermark.textContent = APP_META.version + " " + APP_META.updatedAt;
+    }
+  }
+
+  function setupZoomLock() {
+    // 1. iOS Safari pinch-to-zoom gesture lock
+    ["gesturestart", "gesturechange", "gestureend"].forEach(function (evtName) {
+      document.addEventListener(
+        evtName,
+        function (ev) {
+          ev.preventDefault();
+        },
+        { passive: false }
+      );
+    });
+
+    // 2. Multi-finger pinch zoom lock
+    ["touchstart", "touchmove"].forEach(function (evtName) {
+      document.addEventListener(
+        evtName,
+        function (ev) {
+          if (ev.touches && ev.touches.length > 1) {
+            ev.preventDefault();
+          }
+        },
+        { passive: false }
+      );
+    });
+
+    // 3. Double-tap zoom lock on non-interactive background areas (controls use CSS touch-action: manipulation)
+    let lastTouchEnd = 0;
+    document.addEventListener(
+      "touchend",
+      function (ev) {
+        if (ev.touches && ev.touches.length > 0) return;
+        const now = Date.now();
+        if (now - lastTouchEnd <= 300) {
+          const interactive = ev.target && ev.target.closest
+            ? ev.target.closest("button, a, input, select, textarea, label, .flashcard")
+            : null;
+          if (!interactive) {
+            ev.preventDefault();
+          }
+        }
+        lastTouchEnd = now;
+      },
+      { passive: false }
+    );
+  }
+
   function init() {
+    renderVersionWatermark();
+    setupZoomLock();
     loadState();
     loadVoices();
     if ("speechSynthesis" in window && "onvoiceschanged" in window.speechSynthesis) {
