@@ -7,7 +7,7 @@
   "use strict";
 
   const APP_META = {
-    version: "第016A版",
+    version: "第016B版",
     updatedAt: "2026/11/29 21:11"
   };
 
@@ -180,6 +180,7 @@
   const state = {
     scenarios: [],
     activeScenarioId: "",
+    isRenamingScenario: false,
     activeTab: "chat",
     favorites: [],
     settings: Object.assign({}, DEFAULT_SETTINGS),
@@ -437,6 +438,9 @@
         })
       });
       if (ov && typeof ov === "object") {
+        if (typeof ov.title === "string" && ov.title.trim()) {
+          cloned.title = ov.title.trim();
+        }
         if (Array.isArray(ov.chatHistory) && ov.chatHistory.length > 0) {
           cloned.chatHistory = ov.chatHistory;
         }
@@ -605,7 +609,9 @@
       const addedItems = (sc.items || []).filter(function (it) {
         return it && it.word && !defaultWordSet.has(String(it.word).toLowerCase());
       });
+      const hasCustomTitle = Boolean(defaultDef && sc.title && sc.title !== defaultDef.title);
       if (
+        hasCustomTitle ||
         (Array.isArray(sc.chatHistory) && sc.chatHistory.length > 0) ||
         sc.storyBrief ||
         starredIds.length > 0 ||
@@ -613,6 +619,7 @@
         addedItems.length > 0
       ) {
         map[sc.id] = {
+          title: hasCustomTitle ? sc.title : "",
           chatHistory: sc.chatHistory || [],
           storyBrief: sc.storyBrief || null,
           starredIds: starredIds,
@@ -857,6 +864,9 @@
         });
         const cloudMatch = cloudById.get(b.id);
         if (cloudMatch) {
+          if (typeof cloudMatch.title === "string" && cloudMatch.title.trim() && cloudMatch.title.trim() !== b.title) {
+            base.title = cloudMatch.title.trim();
+          }
           if (Array.isArray(cloudMatch.chatHistory) && cloudMatch.chatHistory.length > 0) {
             base.chatHistory = cloudMatch.chatHistory;
           }
@@ -1761,7 +1771,91 @@
     renderScenarioPickerList(filterVal);
   }
 
+  function enterScenarioRenameMode() {
+    const active = getActiveScenario();
+    if (!active) return;
+    const titleBtn = $("activeScenarioTitleBtn");
+    const box = $("scenarioRenameBox");
+    const input = $("scenarioRenameInput");
+    if (!titleBtn || !box || !input) return;
+
+    state.isRenamingScenario = true;
+    titleBtn.hidden = true;
+    box.hidden = false;
+    input.value = active.title || "";
+    input.focus();
+    try {
+      input.setSelectionRange(0, input.value.length);
+    } catch (_) {
+      input.select();
+    }
+  }
+
+  function cancelScenarioRename(options) {
+    state.isRenamingScenario = false;
+    const titleBtn = $("activeScenarioTitleBtn");
+    const box = $("scenarioRenameBox");
+    const input = $("scenarioRenameInput");
+    if (box) box.hidden = true;
+    if (titleBtn) titleBtn.hidden = false;
+    if (input) {
+      const active = getActiveScenario();
+      input.value = active ? active.title || "" : "";
+    }
+    if (options && options.restoreNotice) {
+      showToast("名稱未變更，已還原原情境名稱", "info");
+    }
+  }
+
+  function commitScenarioRename() {
+    if (!state.isRenamingScenario) return;
+    const active = getActiveScenario();
+    const input = $("scenarioRenameInput");
+    if (!active || !input) {
+      cancelScenarioRename({ silent: true });
+      return;
+    }
+
+    const nextTitle = String(input.value || "").replace(/\s+/g, " ").trim();
+    const prevTitle = String(active.title || "").trim();
+    if (!nextTitle) {
+      cancelScenarioRename({ silent: true });
+      showToast("情境名稱不可為空白，已還原原名稱", "warn");
+      return;
+    }
+    if (nextTitle === prevTitle) {
+      cancelScenarioRename({ silent: true });
+      return;
+    }
+
+    active.title = nextTitle;
+    if (active.source === "builtin") {
+      saveBuiltinOverrides();
+    } else {
+      saveCustomScenarios();
+    }
+    pushScenarioToCloud(active);
+
+    cancelScenarioRename({ silent: true });
+    renderScenarioBar();
+
+    const badge = $("speakActiveTopicBadge");
+    if (badge && state.speak && (state.speak.topicKey || "current") === "current") {
+      badge.textContent = "目前情境：" + active.icon + " " + active.title;
+    }
+    if (state.player.status === "idle") {
+      rebuildPlayerQueue();
+    }
+    if (state.lockscreen && state.lockscreen.status === "idle") {
+      state.lockscreen.scenarioTitle = active.title;
+    }
+    renderFlashcardSection();
+    renderDialogSection();
+    showToast("已將情境重新命名為「" + nextTitle + "」", "success");
+  }
+
   function selectScenario(scenarioId) {
+    cancelScenarioRename({ silent: true });
     state.activeScenarioId = scenarioId;
     localStorage.setItem(STORAGE_KEYS.ACTIVE_SCENARIO_ID, scenarioId);
     state.cardIndex = 0;
@@ -10807,6 +10901,57 @@
 
     if ($("openScenarioPickerBtn")) {
       $("openScenarioPickerBtn").addEventListener("click", openScenarioPickerModal);
+    }
+    if ($("activeScenarioTitleBtn")) {
+      $("activeScenarioTitleBtn").addEventListener("click", enterScenarioRenameMode);
+    }
+    if ($("saveScenarioRenameBtn")) {
+      $("saveScenarioRenameBtn").addEventListener("mousedown", function (ev) {
+        ev.preventDefault();
+      });
+      $("saveScenarioRenameBtn").addEventListener("click", commitScenarioRename);
+    }
+    if ($("cancelScenarioRenameBtn")) {
+      $("cancelScenarioRenameBtn").addEventListener("mousedown", function (ev) {
+        ev.preventDefault();
+      });
+      $("cancelScenarioRenameBtn").addEventListener("click", function () {
+        cancelScenarioRename({ silent: true });
+      });
+    }
+    if ($("scenarioRenameInput")) {
+      $("scenarioRenameInput").addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && !ev.isComposing) {
+          ev.preventDefault();
+          commitScenarioRename();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          cancelScenarioRename({ silent: true });
+        }
+      });
+      $("scenarioRenameInput").addEventListener("blur", function () {
+        setTimeout(function () {
+          if (!state.isRenamingScenario) return;
+          const ae = document.activeElement;
+          if (
+            ae &&
+            (ae.id === "saveScenarioRenameBtn" ||
+              ae.id === "cancelScenarioRenameBtn" ||
+              ae.id === "scenarioRenameInput")
+          ) {
+            return;
+          }
+          const active = getActiveScenario();
+          const inputEl = $("scenarioRenameInput");
+          const val = String(inputEl ? inputEl.value : "").replace(/\s+/g, " ").trim();
+          if (active && val && val !== String(active.title || "").trim()) {
+            commitScenarioRename();
+          } else {
+            cancelScenarioRename({ silent: true });
+          }
+        }, 160);
+      });
     }
     if ($("closeScenarioPickerBtn")) {
       $("closeScenarioPickerBtn").addEventListener("click", closeScenarioPickerModal);

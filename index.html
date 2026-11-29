@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第016A版";
+      var ver = params.get("ver") || "第016B版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -84,7 +84,31 @@
         <div class="scenario-current-info">
           <span class="scenario-source-badge" id="activeScenarioSourceIcon" title="情境來源">🪄</span>
           <div class="scenario-current-texts">
-            <div class="scenario-current-title" id="activeScenarioTitle">載入中...</div>
+            <button
+              type="button"
+              class="scenario-current-title-btn"
+              id="activeScenarioTitleBtn"
+              title="點擊直接重新命名目前情境"
+              aria-label="點擊直接重新命名目前情境"
+            >
+              <span class="scenario-current-title" id="activeScenarioTitle">載入中...</span>
+              <span class="scenario-rename-hint" aria-hidden="true">✏️</span>
+            </button>
+            <div class="scenario-rename-box" id="scenarioRenameBox" hidden>
+              <input
+                type="text"
+                class="input scenario-rename-input"
+                id="scenarioRenameInput"
+                maxlength="120"
+                placeholder="輸入新的情境名稱（支援鍵盤／語音）"
+                aria-label="重新命名目前情境"
+                autocomplete="off"
+              />
+              <div class="scenario-rename-actions">
+                <button type="button" class="btn btn-green btn-sm scenario-rename-btn" id="saveScenarioRenameBtn">✓ 儲存</button>
+                <button type="button" class="btn btn-outline btn-sm scenario-rename-btn" id="cancelScenarioRenameBtn">✕ 取消</button>
+              </div>
+            </div>
             <div class="scenario-current-meta" id="activeScenarioMeta">0 題</div>
           </div>
         </div>
@@ -949,21 +973,21 @@
       </section>
     </main>
 
-    <!-- App Footer (Version Watermark & Changelog v016A) -->
+    <!-- App Footer (Version Watermark & Changelog v016B) -->
     <footer class="app-footer">
       <div class="footer-inner">
         <button
           type="button"
           class="version-watermark"
           id="versionWatermark"
-          title="第016A版 2026/11/29 21:11 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
-          aria-label="第016A版，點擊執行深層強制更新"
-        >第016A版</button>
+          title="第016B版 2026/11/30 00:48 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第016B版，點擊執行深層強制更新"
+        >第016B版</button>
         <button
           type="button"
           class="btn btn-outline btn-sm changelog-trigger-btn"
           id="openChangelogBtn"
-          title="查看完整版本更新日誌（第001版～第016A版）"
+          title="查看完整版本更新日誌（第001版～第016B版）"
           aria-label="開啟版本更新日誌"
         >📜 更新日誌</button>
       </div>
@@ -1430,18 +1454,29 @@
     </div>
   </div>
 
-  <!-- MODAL 6: Changelog Modal (v016A, z-index: 950) -->
+  <!-- MODAL 6: Changelog Modal (v016B, z-index: 950) -->
   <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
     <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
       <div class="modal-header sticky-header changelog-modal-header">
         <div class="modal-header-title-group">
           <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
-          <span class="badge badge-cyan">第001版 ～ 第016A版</span>
+          <span class="badge badge-cyan">第001版 ～ 第016B版</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
       </div>
       <div class="changelog-modal-body">
         <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第016B版</span>
+                <span class="changelog-date">2026/11/30 00:48</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>目前情境主標題支援點擊直接重新命名</strong></div><ul class="changelog-items"><li>(1) 於目前選中情境顯示列（<code>#scenarioCurrentRow</code>）讓情境主標題（<code>#activeScenarioTitleBtn</code>）支援點擊原地切換為重新命名輸入框（自動帶入並全選目前名稱，支援鍵盤／語音輸入），並附上「✓ 儲存」與「✕ 取消」按鈕，且完全不影響右側「🗂️ 切換情境」按鈕操作；</li><li>(2) 支援 <code>Enter</code> 儲存、<code>Esc</code> 取消及失焦安全儲存／還原機制；空白輸入不覆蓋並自動還原原名稱；儲存後即時同步更新上方情境摘要列、目前字卡／耳機／對話主題提示，並持久化寫入 <code>localStorage</code> 與雲端同步；</li><li>(3) 輸入框與操作按鈕於桌機與手機窄螢幕（360px～430px）採彈性換行排版，按鈕最小高度 <code>38px</code> 零重疊、零水平溢出；頁尾版號膠囊與更新日誌同步更新為 <code>第016B版</code>。</li></ul>
+            </div>
+          </div>
           <div class="changelog-card">
             <div class="changelog-card-head">
               <div class="changelog-badge-group">
@@ -1731,7 +1766,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第016A版";
+      var ver = params.get("ver") || "第016B版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)

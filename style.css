@@ -3982,6 +3982,37 @@ input[type="range"] {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.scenario-current-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 2px 8px;
+  margin: -2px -8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.scenario-current-title-btn[hidden] {
+  display: none !important;
+}
+
+.scenario-current-title-btn:hover,
+.scenario-current-title-btn:focus-visible {
+  background: rgba(0, 229, 255, 0.12);
+  border-color: rgba(0, 229, 255, 0.42);
+  outline: none;
 }
 
 .scenario-current-title {
@@ -3990,6 +4021,54 @@ input[type="range"] {
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.scenario-rename-hint {
+  font-size: 0.85rem;
+  line-height: 1;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.scenario-current-title-btn:hover .scenario-rename-hint,
+.scenario-current-title-btn:focus-visible .scenario-rename-hint {
+  opacity: 1;
+}
+
+.scenario-rename-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 2px 0 4px;
+}
+
+.scenario-rename-box[hidden] {
+  display: none !important;
+}
+
+.scenario-rename-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 0.95rem;
+}
+
+.scenario-rename-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scenario-rename-btn {
+  min-height: 38px;
   white-space: nowrap;
 }
 
