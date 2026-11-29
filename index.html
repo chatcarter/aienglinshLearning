@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第013A版";
+      var ver = params.get("ver") || "第013B版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -150,6 +150,18 @@
             <div class="speak-tasks-list" id="speakTasksList"></div>
           </div>
 
+          <!-- Scenario Weakness Auto-Collection Drawer (v013B) -->
+          <details class="weakness-drawer" id="chatWeaknessDetails">
+            <summary class="weakness-drawer-summary">
+              <span>🔥 待加強／弱點複習</span>
+              <span class="badge badge-amber" id="chatWeaknessCountBadge">0 句</span>
+            </summary>
+            <div class="weakness-drawer-body">
+              <p class="help-text">對話中「✨ 更自然說法」或跟讀未完全通過的句子會自動收錄於此（前端零 API 複習）</p>
+              <div class="weakness-list" id="chatWeaknessList"></div>
+            </div>
+          </details>
+
           <!-- Quick Starter Chips -->
           <div class="prompt-chips-wrap">
             <span class="chips-label">情境推薦提問：</span>
@@ -284,12 +296,62 @@
                 ▶ 開始重複發音
               </button>
             </div>
+
+            <!-- Inline Shadow Reading Word-by-Word Comparison & Local Recording Playback (v013B) -->
+            <div class="shadow-practice-card" id="cardShadowCard">
+              <div class="shadow-card-head">
+                <div class="shadow-title-group">
+                  <strong>🎤 逐字顏色比對跟讀</strong>
+                  <span class="badge badge-cyan" id="cardShadowTargetBadge">目前目標：單字／句型</span>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="cardShadowTargetToggleBtn">
+                  🔄 切換跟讀：例句
+                </button>
+              </div>
+
+              <div class="shadow-target-box">
+                <div class="shadow-tokens-line" id="cardShadowTokens">準備就緒，點擊下方「開始跟讀」即可逐字亮燈比對</div>
+                <div class="shadow-target-zh" id="cardShadowTargetZh"></div>
+              </div>
+
+              <div class="shadow-actions-bar" id="cardShadowActions">
+                <button type="button" class="btn btn-green btn-sm" id="cardShadowRecordBtn">🎤 開始跟讀</button>
+                <button type="button" class="btn btn-outline btn-sm" id="cardShadowSpeakBtn">🔊 原音</button>
+                <button type="button" class="btn btn-outline btn-sm" id="cardShadowSlowBtn">🐢 慢速重聽</button>
+                <button type="button" class="btn btn-amber btn-sm" id="cardShadowRetryBtn">🎤 再念一次</button>
+                <button type="button" class="btn btn-outline btn-sm" id="cardShadowPureRecBtn" hidden>🎙️ 單獨錄音試聽</button>
+                <button type="button" class="btn btn-cyan btn-sm" id="cardShadowPlaybackBtn" hidden>🎧 聽聽看我剛剛念的聲音</button>
+              </div>
+
+              <div class="shadow-result-row" id="cardShadowResultRow" hidden>
+                <div class="shadow-result-head">
+                  <span class="badge badge-green" id="cardShadowScoreBadge">命中 0 / 0</span>
+                  <span class="shadow-status-text" id="cardShadowStatusText"></span>
+                </div>
+                <div class="shadow-recognized-box">
+                  <span class="shadow-recognized-label">🗣️ 實際辨識結果：</span>
+                  <span class="shadow-recognized-text" id="cardShadowRecognizedText">—</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Quick Jump List -->
           <div class="card-grid-section">
             <h3>目前字卡清單一覽（點擊快速切換）</h3>
             <div class="card-quick-grid" id="cardQuickGrid"></div>
+          </div>
+
+          <!-- Scenario Weakness Review Loop Section (v013B) -->
+          <div class="weakness-review-section" id="cardWeaknessSection">
+            <div class="weakness-section-head">
+              <div class="weakness-title-wrap">
+                <h3>🔥 待加強／弱點複習</h3>
+                <span class="badge badge-amber" id="cardWeaknessCountBadge">0 句</span>
+              </div>
+              <p class="panel-desc">自動收錄「✨ 更自然說法」與跟讀漏詞句（依情境同步雲端保存，可一鍵挑戰直到練熟移除）</p>
+            </div>
+            <div class="weakness-list" id="cardWeaknessList"></div>
           </div>
         </div>
       </section>
@@ -410,6 +472,14 @@
                   <button type="button" class="btn btn-sm btn-outline" data-speed="1.15">1.15x</button>
                   <button type="button" class="btn btn-sm btn-outline" data-speed="1.3">1.3x</button>
                 </div>
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm live-follow-shadow-btn"
+                  id="followShadowChallengeBtn"
+                  title="用目前句子進行逐字顏色比對跟讀"
+                >
+                  🎤 跟讀這句
+                </button>
                 <button
                   type="button"
                   class="btn btn-cyan btn-sm live-follow-fs-btn"
@@ -1179,7 +1249,51 @@
     </div>
   </div>
 
-  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v013A) -->
+  <!-- MODAL 6: Shadow Reading Word Comparison & Local Recording Playback (v013B) -->
+  <div class="modal-backdrop modal-shadow-backdrop" id="shadowPracticeModal" hidden>
+    <div class="modal-dialog modal-shadow-dialog" role="dialog" aria-modal="true" aria-labelledby="shadowModalTitle">
+      <div class="modal-header shadow-modal-header">
+        <h2 id="shadowModalTitle">🎤 逐字比對跟讀與錄音自檢</h2>
+        <button type="button" class="btn btn-outline btn-sm shadow-modal-close-btn" id="closeShadowModalBtn" aria-label="關閉跟讀視窗">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="shadow-target-box">
+          <div class="shadow-tokens-line" id="modalShadowTokens">準備就緒</div>
+          <div class="shadow-target-zh" id="modalShadowTargetZh"></div>
+        </div>
+
+        <div class="shadow-actions-bar" id="modalShadowActions">
+          <button type="button" class="btn btn-green btn-sm" id="modalShadowRecordBtn">🎤 開始跟讀</button>
+          <button type="button" class="btn btn-outline btn-sm" id="modalShadowSpeakBtn">🔊 原音</button>
+          <button type="button" class="btn btn-outline btn-sm" id="modalShadowSlowBtn">🐢 慢速重聽</button>
+          <button type="button" class="btn btn-amber btn-sm" id="modalShadowRetryBtn">🎤 再念一次</button>
+          <button type="button" class="btn btn-outline btn-sm" id="modalShadowPureRecBtn" hidden>🎙️ 單獨錄音試聽</button>
+          <button type="button" class="btn btn-cyan btn-sm" id="modalShadowPlaybackBtn" hidden>🎧 聽聽看我剛剛念的聲音</button>
+        </div>
+
+        <div class="shadow-result-row" id="modalShadowResultRow" hidden>
+          <div class="shadow-result-head">
+            <span class="badge badge-green" id="modalShadowScoreBadge">命中 0 / 0</span>
+            <span class="shadow-status-text" id="modalShadowStatusText"></span>
+          </div>
+          <div class="shadow-recognized-box">
+            <span class="shadow-recognized-label">🗣️ 實際辨識結果：</span>
+            <span class="shadow-recognized-text" id="modalShadowRecognizedText">—</span>
+          </div>
+        </div>
+
+        <p class="help-text">
+          📌 本機錄音僅暫存於瀏覽器記憶體供您即時回播自檢，絕不上傳雲端、不消耗 API 額度；若跟讀有漏念或念歪的單字，將自動收錄至「🔥 待加強／弱點複習」。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared Local Voice Playback Element (v013B) -->
+  <audio id="shadowPlaybackAudio" preload="none" hidden></audio>
+
+  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v013B) -->
   <button
     type="button"
     class="version-watermark"
@@ -1187,7 +1301,7 @@
     title="點擊執行深層強制更新（清除快取並重新載入最新版）"
     aria-label="系統版本資訊，點擊執行深層強制更新"
   >
-    第013A版 2026/11/29 18:39
+    第013B版 2026/11/29 19:17
   </button>
 
   <!-- Toast Notification Container -->
@@ -1196,7 +1310,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第013A版";
+      var ver = params.get("ver") || "第013B版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)

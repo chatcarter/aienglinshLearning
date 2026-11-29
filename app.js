@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第013A版",
-    updatedAt: "2026/11/29 18:39"
+    version: "第013B版",
+    updatedAt: "2026/11/29 19:17"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -160,7 +160,8 @@
     DIALOG_CACHE: "ai_eng_dialog_cache_v1",
     DELETED_SCENARIOS: "ai_eng_deleted_scenarios_v1",
     CLOUD_KNOWN_IDS: "ai_eng_cloud_known_ids_v1",
-    BUILTIN_OVERRIDES: "ai_eng_builtin_overrides_v1"
+    BUILTIN_OVERRIDES: "ai_eng_builtin_overrides_v1",
+    WEAKNESS_REMOVED: "ai_eng_weakness_removed_v1"
   };
 
   const DEFAULT_SETTINGS = {
@@ -289,6 +290,31 @@
       handsFreeSubmittedThisTurn: false
     },
 
+    // v013B Shadow-Reading Word Comparison, Local Recording & Weakness Loop
+    shadow: {
+      cardTargetMode: "auto", // "auto" | "word" | "example"
+      activeContext: "card", // "card" | "modal"
+      modalTargetEn: "",
+      modalTargetZh: "",
+      modalOnPassed: null,
+      isCapturing: false,
+      isPureRecording: false,
+      captureSessionId: 0,
+      rec: null,
+      mediaRecorder: null,
+      mediaStream: null,
+      audioChunks: [],
+      recordingUrl: "",
+      recordingMimeType: "",
+      concurrentBlocked: false,
+      micGuardTimerId: null,
+      captureTimeoutId: null,
+      lastResultByCtx: {
+        card: null,
+        modal: null
+      }
+    },
+
     // v009 Unified Console Sub-Mode & Native <audio loop> Lock-Screen Player
     consoleMode: "alt", // "alt" | "dialog" | "carousel"
     isFollowFullscreen: false,
@@ -396,6 +422,11 @@
         if (ov.storyBrief) {
           cloned.storyBrief = window.ScenarioLibrary.normalizeStoryBrief(ov.storyBrief);
         }
+        if (Array.isArray(ov.weaknesses)) {
+          cloned.weaknesses = window.ScenarioLibrary.normalizeWeaknesses(ov.weaknesses);
+        } else {
+          cloned.weaknesses = [];
+        }
         if (Array.isArray(ov.starredIds)) {
           cloned.items.forEach(function (it) {
             if (ov.starredIds.includes(it.id) || ov.starredIds.includes(it.word.toLowerCase())) {
@@ -403,6 +434,8 @@
             }
           });
         }
+      } else {
+        cloned.weaknesses = [];
       }
       return cloned;
     });
@@ -527,15 +560,18 @@
         .map(function (it) {
           return it.id || it.word.toLowerCase();
         });
+      const weaknesses = Array.isArray(sc.weaknesses) ? sc.weaknesses : [];
       if (
         (Array.isArray(sc.chatHistory) && sc.chatHistory.length > 0) ||
         sc.storyBrief ||
-        starredIds.length > 0
+        starredIds.length > 0 ||
+        weaknesses.length > 0
       ) {
         map[sc.id] = {
           chatHistory: sc.chatHistory || [],
           storyBrief: sc.storyBrief || null,
-          starredIds: starredIds
+          starredIds: starredIds,
+          weaknesses: weaknesses
         };
       }
     });
@@ -664,6 +700,44 @@
     localStorage.setItem(STORAGE_KEYS.DELETED_SCENARIOS, JSON.stringify(next));
   }
 
+  function getRemovedWeaknessMap() {
+    const map = safeJsonParse(localStorage.getItem(STORAGE_KEYS.WEAKNESS_REMOVED), {});
+    return map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  }
+
+  function markWeaknessKeyRemoved(scenarioId, key, isRemoved) {
+    if (!scenarioId || !key) return;
+    const map = getRemovedWeaknessMap();
+    const list = Array.isArray(map[scenarioId]) ? map[scenarioId] : [];
+    const next = isRemoved
+      ? Array.from(new Set(list.concat([key]))).slice(-120)
+      : list.filter(function (k) { return k !== key; });
+    if (next.length > 0) {
+      map[scenarioId] = next;
+    } else {
+      delete map[scenarioId];
+    }
+    localStorage.setItem(STORAGE_KEYS.WEAKNESS_REMOVED, JSON.stringify(map));
+  }
+
+  function mergeWeaknessLists(scenarioId, localList, cloudList) {
+    const lib = window.ScenarioLibrary;
+    const removedMap = getRemovedWeaknessMap();
+    const removedSet = new Set(Array.isArray(removedMap[scenarioId]) ? removedMap[scenarioId] : []);
+    const combined = (Array.isArray(cloudList) ? cloudList : []).concat(
+      Array.isArray(localList) ? localList : []
+    );
+    const normalized = lib && typeof lib.normalizeWeaknesses === "function"
+      ? lib.normalizeWeaknesses(combined)
+      : combined;
+    return normalized.filter(function (item) {
+      const k = lib && typeof lib.normalizeWeaknessKey === "function"
+        ? lib.normalizeWeaknessKey(item.en)
+        : String(item.en || "").toLowerCase().trim();
+      return k && !removedSet.has(k);
+    });
+  }
+
   function extractJsonFromRelay(res) {
     if (!res || typeof res !== "object") return null;
     if (res.data && typeof res.data === "object") return res.data;
@@ -729,7 +803,8 @@
         const base = existingBuiltinsMap.get(b.id) || Object.assign({}, b, {
           items: (b.items || []).map(function (it) {
             return Object.assign({}, it);
-          })
+          }),
+          weaknesses: []
         });
         const cloudMatch = cloudById.get(b.id);
         if (cloudMatch) {
@@ -739,6 +814,7 @@
           if (cloudMatch.storyBrief) {
             base.storyBrief = cloudMatch.storyBrief;
           }
+          base.weaknesses = mergeWeaknessLists(b.id, base.weaknesses || [], cloudMatch.weaknesses || []);
           if (cloudMatch.dialog) {
             base.dialog = cloudMatch.dialog;
             saveDialogToCache(b.id, cloudMatch.dialog);
@@ -779,6 +855,12 @@
 
       cloudById.forEach(function (norm) {
         if (!builtinIds.has(norm.id) && norm.source !== "builtin") {
+          const existingLocal = mergedMap.get(norm.id);
+          norm.weaknesses = mergeWeaknessLists(
+            norm.id,
+            existingLocal ? existingLocal.weaknesses || [] : [],
+            norm.weaknesses || []
+          );
           if (norm.dialog) {
             saveDialogToCache(norm.id, norm.dialog);
           }
@@ -1034,6 +1116,12 @@
 
     if (exceptOwner !== "repeat") {
       stopRepeatPronounce();
+    }
+    if (exceptOwner !== "shadowMic") {
+      stopShadowCapture({ silent: true });
+    }
+    if (exceptOwner !== "shadowPlayback") {
+      stopShadowPlayback();
     }
     if (exceptOwner !== "altLoop" && state.altLoop.status !== "idle") {
       if (pauseOthers && state.altLoop.status === "playing") {
@@ -1452,9 +1540,9 @@
     });
   }
 
-  function speakQuick(text, lang) {
+  function speakQuick(text, lang, optionsOrRate) {
     stopAllAudioLoops("quick", { pauseOthers: true });
-    speakText(text, lang);
+    speakText(text, lang, optionsOrRate);
   }
 
   // =========================================================================
@@ -1504,7 +1592,11 @@
     localStorage.setItem(STORAGE_KEYS.ACTIVE_SCENARIO_ID, scenarioId);
     state.cardIndex = 0;
     state.isFlipped = false;
+    state.shadow.cardTargetMode = "auto";
+    state.shadow.lastResultByCtx.card = null;
     stopRepeatPronounce();
+    stopShadowCapture({ silent: true });
+    stopShadowPlayback();
     state.altLoop.queue = [];
     state.altLoop.currentIndex = 0;
     state.dialogPlayer.currentIndex = 0;
@@ -1515,6 +1607,7 @@
     initSpeakRoleplayForTopic(false);
     renderChatPromptChips();
     renderFlashcardSection();
+    renderWeaknessPanels();
     renderAltLoopUI();
     renderDialogSection();
     if (state.player.status === "idle") {
@@ -1548,6 +1641,8 @@
         } catch (_) {}
       }
     }
+    stopShadowCapture({ silent: true });
+    stopShadowPlayback();
 
     updateMiniPlayerBar();
   }
@@ -2193,6 +2288,1044 @@
     }
   }
 
+  // =========================================================================
+  // v013B Shadow-Reading Word Comparison, Local Recording & Weakness Loop
+  // =========================================================================
+  const SHADOW_NUMBER_WORDS = {
+    "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
+    "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine", "10": "ten"
+  };
+
+  const SHADOW_CONTRACTIONS = {
+    "i'm": ["i", "am"],
+    "you're": ["you", "are"],
+    "we're": ["we", "are"],
+    "they're": ["they", "are"],
+    "he's": ["he", "is"],
+    "she's": ["she", "is"],
+    "it's": ["it", "is"],
+    "that's": ["that", "is"],
+    "there's": ["there", "is"],
+    "what's": ["what", "is"],
+    "don't": ["do", "not"],
+    "doesn't": ["does", "not"],
+    "didn't": ["did", "not"],
+    "can't": ["can", "not"],
+    "couldn't": ["could", "not"],
+    "won't": ["will", "not"],
+    "wouldn't": ["would", "not"],
+    "isn't": ["is", "not"],
+    "aren't": ["are", "not"],
+    "i've": ["i", "have"],
+    "i'll": ["i", "will"],
+    "i'd": ["i", "would"],
+    "let's": ["let", "us"]
+  };
+
+  function normalizeShadowWordCore(raw) {
+    const w = String(raw || "")
+      .toLowerCase()
+      .replace(/[’‘]/g, "'")
+      .replace(/^'+|'+$/g, "");
+    if (SHADOW_NUMBER_WORDS[w]) return SHADOW_NUMBER_WORDS[w];
+    return w;
+  }
+
+  function expandShadowStream(words) {
+    const out = [];
+    words.forEach(function (w) {
+      const clean = normalizeShadowWordCore(w);
+      if (!clean) return;
+      if (SHADOW_CONTRACTIONS[clean]) {
+        SHADOW_CONTRACTIONS[clean].forEach(function (part) {
+          out.push(part);
+        });
+      } else {
+        out.push(clean.replace(/'/g, ""));
+      }
+    });
+    return out;
+  }
+
+  function editDistanceAtMostOne(a, b) {
+    if (a === b) return true;
+    if (!a || !b || Math.abs(a.length - b.length) > 1) return false;
+    if (a.length < 5 || b.length < 5) return false;
+    let i = 0;
+    let j = 0;
+    let diffs = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        i += 1;
+        j += 1;
+      } else {
+        diffs += 1;
+        if (diffs > 1) return false;
+        if (a.length > b.length) i += 1;
+        else if (b.length > a.length) j += 1;
+        else {
+          i += 1;
+          j += 1;
+        }
+      }
+    }
+    if (i < a.length || j < b.length) diffs += 1;
+    return diffs <= 1;
+  }
+
+  function isShadowTokenMatch(targetRaw, spokenRaw, spokenExpanded) {
+    const tNorm = normalizeShadowWordCore(targetRaw);
+    const tPlain = tNorm.replace(/'/g, "");
+    if (!tNorm) return false;
+
+    for (let i = 0; i < spokenRaw.length; i += 1) {
+      const sNorm = spokenRaw[i];
+      if (sNorm === tNorm || sNorm.replace(/'/g, "") === tPlain || editDistanceAtMostOne(tPlain, sNorm.replace(/'/g, ""))) {
+        return true;
+      }
+    }
+
+    if (SHADOW_CONTRACTIONS[tNorm]) {
+      const parts = SHADOW_CONTRACTIONS[tNorm];
+      const allPartsFound = parts.every(function (p) {
+        return spokenExpanded.includes(p);
+      });
+      if (allPartsFound) return true;
+    }
+
+    return spokenExpanded.includes(tPlain);
+  }
+
+  function compareShadowWords(targetEn, spokenText) {
+    const content = String(targetEn || "").trim();
+    const spoken = String(spokenText || "").trim();
+    const wordCoreRegex = /([A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*)|([^A-Za-z0-9]+)/g;
+
+    const pieces = [];
+    const wordTokens = [];
+    let match;
+    while ((match = wordCoreRegex.exec(content)) !== null) {
+      if (match[1]) {
+        const tok = {
+          index: wordTokens.length,
+          text: match[1],
+          status: "pending"
+        };
+        wordTokens.push(tok);
+        pieces.push({ isWord: true, token: tok });
+      } else if (match[2]) {
+        pieces.push({ isWord: false, text: match[2] });
+      }
+    }
+
+    const rawSpokenTokens = (spoken.match(/[A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*/g) || []).map(normalizeShadowWordCore);
+    const expandedSpoken = expandShadowStream(rawSpokenTokens);
+
+    // Order-preferring forward cursor with fallback bag match for clean user feedback
+    let cursor = 0;
+    const missedWords = [];
+    let hitCount = 0;
+
+    wordTokens.forEach(function (tok) {
+      const tNorm = normalizeShadowWordCore(tok.text);
+      const tPlain = tNorm.replace(/'/g, "");
+      let matched = false;
+
+      for (let i = cursor; i < rawSpokenTokens.length; i += 1) {
+        const sNorm = rawSpokenTokens[i];
+        const sPlain = sNorm.replace(/'/g, "");
+        if (sNorm === tNorm || sPlain === tPlain || editDistanceAtMostOne(tPlain, sPlain)) {
+          matched = true;
+          cursor = i + 1;
+          break;
+        }
+      }
+
+      if (!matched) {
+        matched = isShadowTokenMatch(tok.text, rawSpokenTokens, expandedSpoken);
+      }
+
+      if (matched) {
+        tok.status = "hit";
+        hitCount += 1;
+      } else {
+        tok.status = "miss";
+        missedWords.push(tok.text);
+      }
+    });
+
+    const totalWords = wordTokens.length;
+    const accuracy = totalWords > 0 ? Math.round((hitCount / totalWords) * 100) : 100;
+    const passed = totalWords <= 2 ? hitCount === totalWords : accuracy >= 85 && missedWords.length <= 1;
+
+    return {
+      targetEn: content,
+      spokenText: spoken,
+      pieces: pieces,
+      wordTokens: wordTokens,
+      hitCount: hitCount,
+      totalWords: totalWords,
+      missedWords: missedWords,
+      accuracy: accuracy,
+      passed: passed
+    };
+  }
+
+  function renderShadowTokens(containerEl, targetEn, comparisonResult) {
+    if (!containerEl) return;
+    const result = comparisonResult || null;
+    containerEl.innerHTML = "";
+    if (!targetEn) {
+      containerEl.textContent = "目前沒有可練習的英文句";
+      return;
+    }
+
+    if (result && Array.isArray(result.pieces)) {
+      result.pieces.forEach(function (piece) {
+        if (!piece.isWord) {
+          containerEl.appendChild(document.createTextNode(piece.text));
+          return;
+        }
+        const span = document.createElement("span");
+        span.className =
+          "shadow-word" +
+          (piece.token.status === "hit" ? " is-hit" : piece.token.status === "miss" ? " is-miss" : "");
+        span.textContent = piece.token.text;
+        containerEl.appendChild(span);
+      });
+      return;
+    }
+
+    const wordCoreRegex = /([A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*)|([^A-Za-z0-9]+)/g;
+    let m;
+    while ((m = wordCoreRegex.exec(String(targetEn))) !== null) {
+      if (m[1]) {
+        const span = document.createElement("span");
+        span.className = "shadow-word";
+        span.textContent = m[1];
+        containerEl.appendChild(span);
+      } else if (m[2]) {
+        containerEl.appendChild(document.createTextNode(m[2]));
+      }
+    }
+  }
+
+  function getShadowDomSet(ctx) {
+    const p = ctx === "modal" ? "modalShadow" : "cardShadow";
+    return {
+      ctx: ctx === "modal" ? "modal" : "card",
+      tokensEl: $(p + "Tokens"),
+      zhEl: $(p + "TargetZh"),
+      recordBtn: $(p + "RecordBtn"),
+      speakBtn: $(p + "SpeakBtn"),
+      slowBtn: $(p + "SlowBtn"),
+      retryBtn: $(p + "RetryBtn"),
+      pureRecBtn: $(p + "PureRecBtn"),
+      playbackBtn: $(p + "PlaybackBtn"),
+      resultRow: $(p + "ResultRow"),
+      scoreBadge: $(p + "ScoreBadge"),
+      statusText: $(p + "StatusText"),
+      recognizedText: $(p + "RecognizedText")
+    };
+  }
+
+  function getCardShadowTarget() {
+    const deck = getActiveCardDeck();
+    const item = deck[state.cardIndex];
+    if (!item) return { en: "", zh: "", label: "無題目" };
+    const mode = state.shadow.cardTargetMode || "auto";
+    const useExample =
+      mode === "example"
+        ? Boolean(item.exampleEn)
+        : mode === "word"
+        ? false
+        : Boolean(state.isFlipped && item.exampleEn);
+    if (useExample) {
+      return {
+        en: item.exampleEn || item.word || "",
+        zh: item.exampleZh || item.meaningZh || "",
+        label: "目前目標：英文例句"
+      };
+    }
+    return {
+      en: item.word || "",
+      zh: item.meaningZh || "",
+      label: "目前目標：單字／句型"
+    };
+  }
+
+  function getShadowTargetForCtx(ctx) {
+    if (ctx === "modal") {
+      return {
+        en: state.shadow.modalTargetEn || "",
+        zh: state.shadow.modalTargetZh || "",
+        label: "跟讀挑戰"
+      };
+    }
+    return getCardShadowTarget();
+  }
+
+  function syncShadowButtonsUI(ctx) {
+    const dom = getShadowDomSet(ctx);
+    const activeHere = state.shadow.activeContext === dom.ctx && state.shadow.isCapturing;
+    const pureHere = state.shadow.activeContext === dom.ctx && state.shadow.isPureRecording;
+    if (dom.recordBtn) {
+      dom.recordBtn.classList.toggle("is-recording", activeHere && !pureHere);
+      dom.recordBtn.textContent = activeHere && !pureHere ? "⏹ 停止收音" : "🎤 開始跟讀";
+    }
+    if (dom.retryBtn) {
+      dom.retryBtn.disabled = activeHere;
+    }
+    if (dom.pureRecBtn) {
+      const canRec = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+      dom.pureRecBtn.hidden = !canRec || (!state.shadow.concurrentBlocked && !pureHere);
+      dom.pureRecBtn.classList.toggle("is-recording", pureHere);
+      dom.pureRecBtn.textContent = pureHere ? "⏹ 停止錄音" : "🎙️ 單獨錄音試聽";
+    }
+    if (dom.playbackBtn) {
+      const hasAudio = Boolean(state.shadow.recordingUrl);
+      dom.playbackBtn.hidden = !hasAudio;
+      const audioEl = $("shadowPlaybackAudio");
+      const playing = Boolean(audioEl && !audioEl.paused && hasAudio);
+      dom.playbackBtn.textContent = playing ? "⏸ 暫停我剛剛的聲音" : "🎧 聽聽看我剛剛念的聲音";
+    }
+  }
+
+  function syncCardShadowPanel() {
+    const target = getCardShadowTarget();
+    const dom = getShadowDomSet("card");
+    if ($("cardShadowTargetBadge")) {
+      $("cardShadowTargetBadge").textContent = target.label;
+    }
+    if ($("cardShadowTargetToggleBtn")) {
+      const isEx = target.label.indexOf("例句") >= 0;
+      $("cardShadowTargetToggleBtn").textContent = isEx ? "🔄 切換跟讀：單字" : "🔄 切換跟讀：例句";
+    }
+    const lastRes = state.shadow.lastResultByCtx.card;
+    const matchLast = lastRes && lastRes.targetEn === target.en ? lastRes : null;
+    renderShadowTokens(dom.tokensEl, target.en, matchLast);
+    if (dom.zhEl) {
+      dom.zhEl.textContent = target.zh || "";
+    }
+    if (dom.resultRow) {
+      if (matchLast) {
+        dom.resultRow.hidden = false;
+        if (dom.scoreBadge) {
+          dom.scoreBadge.textContent =
+            (matchLast.passed ? "✅ 通關 " : "⚠️ 加強 ") +
+            matchLast.hitCount +
+            " / " +
+            matchLast.totalWords +
+            " (" +
+            matchLast.accuracy +
+            "%)";
+          dom.scoreBadge.className = "badge " + (matchLast.passed ? "badge-green" : "badge-amber");
+        }
+        if (dom.recognizedText) {
+          dom.recognizedText.textContent = matchLast.spokenText || "—";
+        }
+      } else {
+        dom.resultRow.hidden = true;
+      }
+    }
+    syncShadowButtonsUI("card");
+  }
+
+  function releaseShadowMediaStreams() {
+    if (state.shadow.micGuardTimerId) {
+      clearTimeout(state.shadow.micGuardTimerId);
+      state.shadow.micGuardTimerId = null;
+    }
+    if (state.shadow.mediaRecorder) {
+      const mr = state.shadow.mediaRecorder;
+      state.shadow.mediaRecorder = null;
+      try {
+        if (mr.state !== "inactive") mr.stop();
+      } catch (_) {}
+    }
+    if (state.shadow.mediaStream) {
+      try {
+        state.shadow.mediaStream.getTracks().forEach(function (track) {
+          try {
+            track.stop();
+          } catch (_) {}
+        });
+      } catch (_) {}
+      state.shadow.mediaStream = null;
+    }
+  }
+
+  function revokeShadowRecordingUrl() {
+    stopShadowPlayback();
+    if (state.shadow.recordingUrl) {
+      try {
+        URL.revokeObjectURL(state.shadow.recordingUrl);
+      } catch (_) {}
+      state.shadow.recordingUrl = "";
+      state.shadow.recordingMimeType = "";
+    }
+  }
+
+  function stopShadowPlayback() {
+    const audioEl = $("shadowPlaybackAudio");
+    if (audioEl) {
+      try {
+        if (!audioEl.paused) audioEl.pause();
+        audioEl.currentTime = 0;
+      } catch (_) {}
+    }
+    syncShadowButtonsUI("card");
+    syncShadowButtonsUI("modal");
+  }
+
+  function playShadowRecording() {
+    const url = state.shadow.recordingUrl;
+    const audioEl = $("shadowPlaybackAudio");
+    if (!url || !audioEl) {
+      showToast("目前尚未有本機錄音檔，請先按「開始跟讀」或「單獨錄音試聽」", "warn");
+      return;
+    }
+    if (!audioEl.paused) {
+      stopShadowPlayback();
+      return;
+    }
+    stopAllAudioLoops("shadowPlayback", { pauseOthers: true });
+    if (audioEl.src !== url) {
+      audioEl.src = url;
+    }
+    audioEl.play().then(function () {
+      syncShadowButtonsUI("card");
+      syncShadowButtonsUI("modal");
+    }).catch(function () {
+      showToast("無法播放本機錄音，請再試一次", "warn");
+    });
+  }
+
+  function stopShadowCapture(options) {
+    const silent = Boolean(options && options.silent);
+    state.shadow.captureSessionId += 1;
+    state.shadow.isCapturing = false;
+    state.shadow.isPureRecording = false;
+    if (state.shadow.captureTimeoutId) {
+      clearTimeout(state.shadow.captureTimeoutId);
+      state.shadow.captureTimeoutId = null;
+    }
+    if (state.shadow.rec) {
+      const r = state.shadow.rec;
+      state.shadow.rec = null;
+      try {
+        r.onresult = null;
+        r.onerror = null;
+        r.onend = null;
+        if (silent) r.abort();
+        else r.stop();
+      } catch (_) {}
+    }
+    releaseShadowMediaStreams();
+    syncShadowButtonsUI("card");
+    syncShadowButtonsUI("modal");
+  }
+
+  function pickSupportedRecorderMimeType() {
+    if (!window.MediaRecorder || typeof window.MediaRecorder.isTypeSupported !== "function") {
+      return "";
+    }
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg;codecs=opus"
+    ];
+    for (let i = 0; i < candidates.length; i += 1) {
+      try {
+        if (window.MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+      } catch (_) {}
+    }
+    return "";
+  }
+
+  async function tryAttachShadowRecorder(sessionId, ctx) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      return false;
+    }
+    if (state.shadow.concurrentBlocked) {
+      return false;
+    }
+
+    const dom = getShadowDomSet(ctx);
+    let timedOut = false;
+    let guardTimer = null;
+    try {
+      const stream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({ audio: true }),
+        new Promise(function (_, reject) {
+          guardTimer = setTimeout(function () {
+            timedOut = true;
+            reject(new Error("mic-timeout"));
+          }, 2200);
+        })
+      ]);
+      if (guardTimer) clearTimeout(guardTimer);
+
+      if (sessionId !== state.shadow.captureSessionId || !state.shadow.isCapturing) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        return false;
+      }
+
+      const mimeType = pickSupportedRecorderMimeType();
+      const mr = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+      state.shadow.mediaStream = stream;
+      state.shadow.mediaRecorder = mr;
+      state.shadow.audioChunks = [];
+
+      mr.ondataavailable = function (ev) {
+        if (ev && ev.data && ev.data.size > 0) {
+          state.shadow.audioChunks.push(ev.data);
+        }
+      };
+      mr.onstop = function () {
+        const chunks = state.shadow.audioChunks.slice();
+        state.shadow.audioChunks = [];
+        try {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+        } catch (_) {}
+        if (state.shadow.mediaStream === stream) state.shadow.mediaStream = null;
+        if (chunks.length > 0) {
+          revokeShadowRecordingUrl();
+          const finalType = mr.mimeType || mimeType || "audio/webm";
+          const blob = new Blob(chunks, { type: finalType });
+          state.shadow.recordingUrl = URL.createObjectURL(blob);
+          state.shadow.recordingMimeType = finalType;
+          syncShadowButtonsUI("card");
+          syncShadowButtonsUI("modal");
+        }
+      };
+      mr.onerror = function () {
+        state.shadow.concurrentBlocked = true;
+        try {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+        } catch (_) {}
+        syncShadowButtonsUI(ctx);
+      };
+
+      mr.start();
+      return true;
+    } catch (err) {
+      if (guardTimer) clearTimeout(guardTimer);
+      const errName = (err && err.name) || "";
+      if (timedOut || errName === "NotReadableError" || errName === "AbortError" || errName === "TrackStartError") {
+        state.shadow.concurrentBlocked = true;
+        if (dom.statusText && dom.resultRow) {
+          dom.resultRow.hidden = false;
+          dom.statusText.textContent = "📱 此裝置限制同時錄音，已自動降級為純語音辨識（完成後可按「🎙️ 單獨錄音試聽」）";
+        }
+      }
+      syncShadowButtonsUI(ctx);
+      return false;
+    }
+  }
+
+  async function startPureLocalRecording(ctx) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      showToast("此瀏覽器不支援本機錄音功能", "warn");
+      return;
+    }
+    if (state.shadow.isPureRecording && state.shadow.activeContext === ctx) {
+      stopShadowCapture({ silent: false });
+      return;
+    }
+
+    stopAllAudioLoops("shadowMic", { pauseOthers: true });
+    if (state.isListening && state.recognition) {
+      try {
+        state.recognition.abort();
+      } catch (_) {}
+    }
+    if (state.activeOneShotRec) {
+      try {
+        state.activeOneShotRec.abort();
+      } catch (_) {}
+      state.activeOneShotRec = null;
+    }
+
+    state.shadow.activeContext = ctx;
+    state.shadow.isCapturing = true;
+    state.shadow.isPureRecording = true;
+    const sessionId = ++state.shadow.captureSessionId;
+    syncShadowButtonsUI(ctx);
+
+    const dom = getShadowDomSet(ctx);
+    if (dom.resultRow && dom.statusText) {
+      dom.resultRow.hidden = false;
+      dom.statusText.textContent = "🎙️ 單獨錄音中，請念完後點擊「⏹ 停止錄音」（最多 10 秒）";
+    }
+
+    // Small delay allows Android audio HAL to finish releasing SpeechRecognition mic track
+    await new Promise(function (resolve) { setTimeout(resolve, 160); });
+    if (sessionId !== state.shadow.captureSessionId) return;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (sessionId !== state.shadow.captureSessionId) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        return;
+      }
+      const mimeType = pickSupportedRecorderMimeType();
+      const mr = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+      state.shadow.mediaStream = stream;
+      state.shadow.mediaRecorder = mr;
+      state.shadow.audioChunks = [];
+
+      mr.ondataavailable = function (ev) {
+        if (ev && ev.data && ev.data.size > 0) state.shadow.audioChunks.push(ev.data);
+      };
+      mr.onstop = function () {
+        const chunks = state.shadow.audioChunks.slice();
+        state.shadow.audioChunks = [];
+        try {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+        } catch (_) {}
+        if (state.shadow.mediaStream === stream) state.shadow.mediaStream = null;
+        state.shadow.isCapturing = false;
+        state.shadow.isPureRecording = false;
+        if (state.shadow.captureTimeoutId) {
+          clearTimeout(state.shadow.captureTimeoutId);
+          state.shadow.captureTimeoutId = null;
+        }
+        if (chunks.length > 0) {
+          revokeShadowRecordingUrl();
+          const finalType = mr.mimeType || mimeType || "audio/webm";
+          const blob = new Blob(chunks, { type: finalType });
+          state.shadow.recordingUrl = URL.createObjectURL(blob);
+          state.shadow.recordingMimeType = finalType;
+          if (dom.statusText) dom.statusText.textContent = "🎧 錄音完成！點擊「聽聽看我剛剛念的聲音」自檢發音";
+          showToast("🎧 本機錄音完成，可立即回播聽聽看！", "success");
+        }
+        syncShadowButtonsUI("card");
+        syncShadowButtonsUI("modal");
+      };
+      mr.onerror = function () {
+        stopShadowCapture({ silent: true });
+        showToast("麥克風錄音未成功，請確認瀏覽器麥克風權限", "warn");
+      };
+
+      mr.start();
+      state.shadow.captureTimeoutId = setTimeout(function () {
+        if (sessionId === state.shadow.captureSessionId && state.shadow.isPureRecording) {
+          stopShadowCapture({ silent: false });
+        }
+      }, 10000);
+    } catch (_) {
+      stopShadowCapture({ silent: true });
+      showToast("無法存取麥克風進行錄音，請檢查裝置權限", "warn");
+    }
+  }
+
+  function evaluateShadowAttempt(ctx, targetEn, targetZh, spokenText) {
+    const dom = getShadowDomSet(ctx);
+    const result = compareShadowWords(targetEn, spokenText);
+    state.shadow.lastResultByCtx[ctx] = result;
+
+    renderShadowTokens(dom.tokensEl, targetEn, result);
+    if (dom.resultRow) dom.resultRow.hidden = false;
+    if (dom.recognizedText) dom.recognizedText.textContent = result.spokenText || "（未辨識到有效單字）";
+    if (dom.scoreBadge) {
+      dom.scoreBadge.textContent =
+        (result.passed ? "✅ 通關 " : "⚠️ 加強 ") +
+        result.hitCount +
+        " / " +
+        result.totalWords +
+        " (" +
+        result.accuracy +
+        "%)";
+      dom.scoreBadge.className = "badge " + (result.passed ? "badge-green" : "badge-amber");
+    }
+
+    if (result.passed) {
+      if (dom.statusText) {
+        dom.statusText.textContent = "🎉 發音清晰流暢！可按「🔊 原音」或「🎧 聽聽看我剛剛念的聲音」比較";
+      }
+      showToast("🎉 跟讀命中率 " + result.accuracy + "%！念得超棒！", "success");
+      if (ctx === "modal" && typeof state.shadow.modalOnPassed === "function") {
+        state.shadow.modalOnPassed(result);
+      }
+    } else {
+      const missStr = result.missedWords.slice(0, 5).join(", ");
+      if (dom.statusText) {
+        dom.statusText.textContent =
+          "🔥 橘紅字（" + (missStr || "部分單字") + "）未完全對上，已自動收錄進「待加強／弱點複習」";
+      }
+      recordWeaknessItem(targetEn, {
+        zh: targetZh,
+        source: "shadow",
+        missedWords: result.missedWords,
+        lastAccuracy: result.accuracy,
+        note: "🎤 跟讀命中 " + result.accuracy + "%" + (missStr ? "（待加強：" + missStr + "）" : "")
+      });
+      showToast("🔥 已標出漏詞並自動加入「待加強／弱點複習」", "warn");
+    }
+    syncShadowButtonsUI(ctx);
+  }
+
+  function startShadowComparison(ctx) {
+    if (state.shadow.isCapturing && state.shadow.activeContext === ctx) {
+      stopShadowCapture({ silent: false });
+      return;
+    }
+
+    const target = getShadowTargetForCtx(ctx);
+    if (!target.en) {
+      showToast("目前沒有可跟讀的英文內容", "warn");
+      return;
+    }
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      speakQuick(target.en, "en-US");
+      showToast("此瀏覽器不支援語音辨識，已為您示範標準發音", "warn");
+      return;
+    }
+
+    stopAllAudioLoops("shadowMic", { pauseOthers: true });
+    if (state.isListening && state.recognition) {
+      try {
+        state.recognition.abort();
+      } catch (_) {}
+    }
+    if (state.activeOneShotRec) {
+      try {
+        state.activeOneShotRec.abort();
+      } catch (_) {}
+      state.activeOneShotRec = null;
+    }
+
+    state.shadow.activeContext = ctx;
+    state.shadow.isCapturing = true;
+    state.shadow.isPureRecording = false;
+    const sessionId = ++state.shadow.captureSessionId;
+    const startedAtMs = Date.now();
+    let gotFinalResult = false;
+    let combinedTranscript = "";
+
+    const dom = getShadowDomSet(ctx);
+    renderShadowTokens(dom.tokensEl, target.en, null);
+    if (dom.resultRow) dom.resultRow.hidden = false;
+    if (dom.scoreBadge) {
+      dom.scoreBadge.textContent = "🎙️ 聆聽比對中...";
+      dom.scoreBadge.className = "badge badge-cyan";
+    }
+    if (dom.recognizedText) dom.recognizedText.textContent = "請朗讀上方英文句子...";
+    if (dom.statusText) dom.statusText.textContent = "🎤 正在收音與比對發音中...";
+    syncShadowButtonsUI(ctx);
+
+    const launchRecognition = function (allowConcurrentRecorder) {
+      if (sessionId !== state.shadow.captureSessionId) return;
+      const rec = new SpeechRec();
+      state.shadow.rec = rec;
+      rec.lang = "en-US";
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      rec.onresult = function (ev) {
+        if (sessionId !== state.shadow.captureSessionId) return;
+        let text = "";
+        let isFinalAny = false;
+        for (let i = 0; i < ev.results.length; i += 1) {
+          if (ev.results[i] && ev.results[i][0]) {
+            text += ev.results[i][0].transcript + " ";
+          }
+          if (ev.results[i] && ev.results[i].isFinal) isFinalAny = true;
+        }
+        combinedTranscript = text.trim();
+        if (combinedTranscript && dom.recognizedText) {
+          dom.recognizedText.textContent = combinedTranscript;
+        }
+        if (isFinalAny && combinedTranscript) {
+          gotFinalResult = true;
+          stopShadowCapture({ silent: false });
+          evaluateShadowAttempt(ctx, target.en, target.zh, combinedTranscript);
+        }
+      };
+
+      rec.onerror = function (ev) {
+        if (sessionId !== state.shadow.captureSessionId) return;
+        const errCode = ev && ev.error ? ev.error : "";
+        const elapsed = Date.now() - startedAtMs;
+        // Android microphone contention guard: if MediaRecorder blocked SpeechRecognition, release & degrade gracefully
+        if (
+          allowConcurrentRecorder &&
+          !gotFinalResult &&
+          elapsed < 2200 &&
+          (errCode === "audio-capture" || errCode === "aborted")
+        ) {
+          state.shadow.concurrentBlocked = true;
+          releaseShadowMediaStreams();
+          if (dom.statusText) {
+            dom.statusText.textContent = "📱 裝置無法同時錄音與辨識，已自動切換為純語音辨識（麥克風未鎖死）";
+          }
+          syncShadowButtonsUI(ctx);
+          setTimeout(function () {
+            if (sessionId === state.shadow.captureSessionId && state.shadow.isCapturing) {
+              launchRecognition(false);
+            }
+          }, 180);
+          return;
+        }
+
+        if (combinedTranscript && !gotFinalResult) {
+          gotFinalResult = true;
+          stopShadowCapture({ silent: false });
+          evaluateShadowAttempt(ctx, target.en, target.zh, combinedTranscript);
+          return;
+        }
+        stopShadowCapture({ silent: true });
+        if (dom.statusText) {
+          dom.statusText.textContent = "⚠️ 未偵測到清晰英文語音（" + (errCode || "請再試一次") + "）";
+        }
+        showToast("未偵測到清晰語音，請再按一次重念", "warn");
+      };
+
+      rec.onend = function () {
+        if (sessionId !== state.shadow.captureSessionId) return;
+        if (state.shadow.rec !== rec) return;
+        if (!gotFinalResult && combinedTranscript) {
+          gotFinalResult = true;
+          stopShadowCapture({ silent: false });
+          evaluateShadowAttempt(ctx, target.en, target.zh, combinedTranscript);
+        } else if (state.shadow.isCapturing) {
+          stopShadowCapture({ silent: false });
+        }
+      };
+
+      try {
+        rec.start();
+        if (allowConcurrentRecorder && !state.shadow.concurrentBlocked) {
+          tryAttachShadowRecorder(sessionId, ctx);
+        }
+      } catch (_) {
+        stopShadowCapture({ silent: true });
+        showToast("麥克風啟動忙碌中，請稍候再試一次", "warn");
+      }
+    };
+
+    launchRecognition(!state.shadow.concurrentBlocked);
+  }
+
+  function openShadowPracticeModal(targetEn, targetZh, options) {
+    const cleanEn = String(targetEn || "").trim();
+    if (!cleanEn) {
+      showToast("目前沒有可挑戰的英文句子", "warn");
+      return;
+    }
+    if (state.isFollowFullscreen) {
+      toggleFollowFullscreen(false);
+    }
+    stopAllAudioLoops("shadowModalOpen", { pauseOthers: true });
+
+    state.shadow.modalTargetEn = cleanEn;
+    state.shadow.modalTargetZh = String(targetZh || "").trim();
+    state.shadow.modalOnPassed = options && typeof options.onPassed === "function" ? options.onPassed : null;
+    state.shadow.lastResultByCtx.modal = null;
+
+    if ($("shadowModalTitle")) {
+      $("shadowModalTitle").textContent =
+        (options && options.title) || "🎤 逐字比對跟讀與錄音自檢";
+    }
+    const dom = getShadowDomSet("modal");
+    renderShadowTokens(dom.tokensEl, cleanEn, null);
+    if (dom.zhEl) dom.zhEl.textContent = state.shadow.modalTargetZh;
+    if (dom.resultRow) dom.resultRow.hidden = true;
+    syncShadowButtonsUI("modal");
+
+    openModal("shadowPracticeModal");
+    if (options && options.autoSpeak) {
+      speakQuick(cleanEn, "en-US");
+    }
+  }
+
+  function closeShadowPracticeModal() {
+    stopShadowCapture({ silent: true });
+    stopShadowPlayback();
+    closeModal("shadowPracticeModal");
+  }
+
+  // =========================================================================
+  // v013B Auto-Collection & Weakness Review Loop
+  // =========================================================================
+  function saveScenarioWeaknessesToLocal(scenario) {
+    if (!scenario) return;
+    if (scenario.source === "builtin") {
+      saveBuiltinOverrides();
+    } else {
+      saveCustomScenarios();
+    }
+  }
+
+  function recordWeaknessItem(targetEn, info) {
+    const scenario = getActiveScenario();
+    const lib = window.ScenarioLibrary;
+    const cleanEn = String(targetEn || "").trim();
+    if (!scenario || !cleanEn) return null;
+
+    if (!Array.isArray(scenario.weaknesses)) {
+      scenario.weaknesses = [];
+    }
+
+    const key = lib && typeof lib.normalizeWeaknessKey === "function"
+      ? lib.normalizeWeaknessKey(cleanEn)
+      : cleanEn.toLowerCase().trim();
+    if (!key) return null;
+
+    // If user triggers a fresh miss or correction, allow it back into active weaknesses
+    markWeaknessKeyRemoved(scenario.id, key, false);
+
+    const now = formatNow();
+    const incoming = lib && typeof lib.normalizeWeaknessItem === "function"
+      ? lib.normalizeWeaknessItem({
+          id: "wk_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+          en: cleanEn,
+          zh: (info && info.zh) || "",
+          note: (info && info.note) || "",
+          source: (info && info.source) || "shadow",
+          missedWords: (info && info.missedWords) || [],
+          failCount: 1,
+          lastAccuracy: info && typeof info.lastAccuracy === "number" ? info.lastAccuracy : null,
+          addedAt: now
+        })
+      : null;
+    if (!incoming) return null;
+
+    const existingIdx = scenario.weaknesses.findIndex(function (w) {
+      const wk = lib && typeof lib.normalizeWeaknessKey === "function"
+        ? lib.normalizeWeaknessKey(w.en)
+        : String(w.en || "").toLowerCase().trim();
+      return wk === key;
+    });
+
+    if (existingIdx >= 0) {
+      const prev = scenario.weaknesses[existingIdx];
+      scenario.weaknesses[existingIdx] = Object.assign({}, prev, {
+        zh: incoming.zh || prev.zh,
+        note: incoming.note || prev.note,
+        source: incoming.source || prev.source,
+        missedWords: incoming.missedWords.length ? incoming.missedWords : prev.missedWords,
+        failCount: (prev.failCount || 1) + 1,
+        lastAccuracy: incoming.lastAccuracy !== null ? incoming.lastAccuracy : prev.lastAccuracy,
+        addedAt: now
+      });
+    } else {
+      scenario.weaknesses.unshift(incoming);
+      scenario.weaknesses = scenario.weaknesses.slice(0, 80);
+    }
+
+    saveScenarioWeaknessesToLocal(scenario);
+    renderWeaknessPanels();
+    pushScenarioToCloud(scenario);
+    return scenario.weaknesses[existingIdx >= 0 ? existingIdx : 0];
+  }
+
+  function removeWeaknessItem(weaknessId) {
+    const scenario = getActiveScenario();
+    const lib = window.ScenarioLibrary;
+    if (!scenario || !Array.isArray(scenario.weaknesses)) return;
+    const target = scenario.weaknesses.find(function (w) { return w.id === weaknessId; });
+    if (!target) return;
+
+    const key = lib && typeof lib.normalizeWeaknessKey === "function"
+      ? lib.normalizeWeaknessKey(target.en)
+      : String(target.en || "").toLowerCase().trim();
+    markWeaknessKeyRemoved(scenario.id, key, true);
+
+    scenario.weaknesses = scenario.weaknesses.filter(function (w) {
+      return w.id !== weaknessId;
+    });
+    saveScenarioWeaknessesToLocal(scenario);
+    renderWeaknessPanels();
+    pushScenarioToCloud(scenario);
+    showToast("✅ 已標記練熟並移出「待加強／弱點複習」", "success");
+  }
+
+  function renderWeaknessListInto(containerEl, list) {
+    if (!containerEl) return;
+    containerEl.innerHTML = "";
+    if (!list.length) {
+      containerEl.appendChild(
+        createEl(
+          "div",
+          "weakness-empty",
+          "目前此情境尚無待加強句子！當對話出現「✨ 更自然說法」或跟讀漏念字詞時，會自動收錄到這裡。"
+        )
+      );
+      return;
+    }
+
+    list.forEach(function (item) {
+      const card = createEl("div", "weakness-item-card");
+
+      const top = createEl("div", "weakness-item-top");
+      const srcText = item.source === "correction" ? "✨ 更自然說法" : "🎤 跟讀漏詞/弱點";
+      top.appendChild(createEl("span", "badge badge-amber", srcText));
+      const meta = [];
+      if (item.failCount > 1) meta.push("累積 " + item.failCount + " 次");
+      if (typeof item.lastAccuracy === "number") meta.push("上次 " + item.lastAccuracy + "%");
+      if (item.addedAt) meta.push(item.addedAt);
+      if (meta.length) {
+        top.appendChild(createEl("span", "help-text", meta.join(" · ")));
+      }
+      card.appendChild(top);
+
+      card.appendChild(createEl("div", "weakness-item-en", item.en));
+      if (item.zh) {
+        card.appendChild(createEl("div", "weakness-item-zh", item.zh));
+      }
+      if (item.note) {
+        card.appendChild(createEl("div", "weakness-item-note", item.note));
+      }
+
+      const acts = createEl("div", "weakness-item-actions");
+      const speakBtn = createEl("button", "btn btn-outline btn-sm", "🔊 聽發音");
+      speakBtn.type = "button";
+      speakBtn.addEventListener("click", function () {
+        speakQuick(item.en, "en-US");
+      });
+
+      const challengeBtn = createEl("button", "btn btn-cyan btn-sm", "🎤 跟讀挑戰");
+      challengeBtn.type = "button";
+      challengeBtn.addEventListener("click", function () {
+        openShadowPracticeModal(item.en, item.zh || item.note, {
+          title: "🔥 弱點複習跟讀挑戰"
+        });
+      });
+
+      const masteredBtn = createEl("button", "btn btn-green btn-sm", "✅ 已練熟移除");
+      masteredBtn.type = "button";
+      masteredBtn.addEventListener("click", function () {
+        removeWeaknessItem(item.id);
+      });
+
+      acts.appendChild(speakBtn);
+      acts.appendChild(challengeBtn);
+      acts.appendChild(masteredBtn);
+      card.appendChild(acts);
+      containerEl.appendChild(card);
+    });
+  }
+
+  function renderWeaknessPanels() {
+    const scenario = getActiveScenario();
+    const list = scenario && Array.isArray(scenario.weaknesses) ? scenario.weaknesses : [];
+    const countText = list.length + " 句";
+
+    if ($("chatWeaknessCountBadge")) {
+      $("chatWeaknessCountBadge").textContent = countText;
+    }
+    if ($("cardWeaknessCountBadge")) {
+      $("cardWeaknessCountBadge").textContent = countText;
+    }
+    renderWeaknessListInto($("chatWeaknessList"), list);
+    renderWeaknessListInto($("cardWeaknessList"), list);
+  }
+
   function syncHandsFreeUI() {
     const btn = $("speakHandsFreeBtn");
     const banner = $("speakHandsFreeBanner");
@@ -2546,8 +3679,11 @@
           const retryBtn = createEl("button", "btn btn-amber btn-sm", "🎤 立即重念一遍");
           retryBtn.type = "button";
           retryBtn.addEventListener("click", function () {
-            practiceSpeakPhraseOnce(msg.correction.betterEn, retryBtn, function () {
-              corrToggle.textContent = "✨ 已練習更自然說法 ✅";
+            openShadowPracticeModal(msg.correction.betterEn, msg.correction.reasonZh, {
+              title: "✨ 更自然說法跟讀對比",
+              onPassed: function () {
+                corrToggle.textContent = "✨ 已練習更自然說法 ✅";
+              }
             });
           });
 
@@ -2601,6 +3737,15 @@
         speakQuick(data.replyEn, "en-US");
       });
       enHead.appendChild(speakEnBtn);
+      const shadowEnBtn = createEl("button", "mini-icon-btn", "🎤 跟讀");
+      shadowEnBtn.type = "button";
+      shadowEnBtn.title = "逐字顏色比對跟讀與錄音自檢";
+      shadowEnBtn.addEventListener("click", function () {
+        openShadowPracticeModal(data.replyEn, data.replyZh, {
+          title: "💬 對話回覆跟讀挑戰"
+        });
+      });
+      enHead.appendChild(shadowEnBtn);
       enBlock.appendChild(enHead);
       enBlock.appendChild(createEl("div", "resp-en-text", data.replyEn));
       if (data.isZhRescue) {
@@ -2647,6 +3792,15 @@
         speakQuick(data.exampleEn, "en-US");
       });
       exHead.appendChild(speakExBtn);
+      const shadowExBtn = createEl("button", "mini-icon-btn", "🎤 跟讀");
+      shadowExBtn.type = "button";
+      shadowExBtn.title = "逐字顏色比對跟讀此例句";
+      shadowExBtn.addEventListener("click", function () {
+        openShadowPracticeModal(data.exampleEn, data.exampleZh, {
+          title: "💬 延伸例句跟讀挑戰"
+        });
+      });
+      exHead.appendChild(shadowExBtn);
       exBlock.appendChild(exHead);
       exBlock.appendChild(createEl("div", "resp-en-text", data.exampleEn));
       exBlock.appendChild(createEl("div", "resp-zh-text", data.exampleZh));
@@ -2712,6 +3866,11 @@
     const localCorrection = evaluateGentleCorrection(text);
     if (localCorrection) {
       userMsg.correction = localCorrection;
+      recordWeaknessItem(localCorrection.betterEn, {
+        zh: localCorrection.reasonZh || "",
+        source: "correction",
+        note: "✨ 更自然說法｜原句：" + text
+      });
     }
 
     state.chatHistory.push(userMsg);
@@ -2720,6 +3879,11 @@
     const structured = await generateDialogueReply(text);
     if (structured && structured.gentleCorrection && !userMsg.correction) {
       userMsg.correction = structured.gentleCorrection;
+      recordWeaknessItem(userMsg.correction.betterEn, {
+        zh: userMsg.correction.reasonZh || "",
+        source: "correction",
+        note: "✨ 更自然說法｜原句：" + text
+      });
     }
     state.chatHistory.push({
       role: "ai",
@@ -3004,6 +4168,7 @@
       $("cardExampleZh").textContent = "";
       $("toggleFavBtn").disabled = true;
       $("cardQuickGrid").innerHTML = "";
+      syncCardShadowPanel();
       return;
     }
 
@@ -3055,6 +4220,7 @@
       });
       grid.appendChild(btn);
     });
+    syncCardShadowPanel();
   }
 
   function toggleCurrentFavorite() {
@@ -6925,6 +8091,9 @@
     const toggleFlip = function () {
       state.isFlipped = !state.isFlipped;
       $("flashcard").classList.toggle("is-flipped", state.isFlipped);
+      if (state.shadow.cardTargetMode === "auto") {
+        syncCardShadowPanel();
+      }
     };
 
     $("flashcard").addEventListener("click", function (ev) {
@@ -6976,6 +8145,65 @@
     });
     $("toggleFavBtn").addEventListener("click", toggleCurrentFavorite);
     $("repeatPronounceBtn").addEventListener("click", startRepeatPronounce);
+
+    // v013B Shadow-Reading Word Comparison & Local Recording Controls (Card & Modal)
+    const bindShadowCtxEvents = function (ctx) {
+      const dom = getShadowDomSet(ctx);
+      if (dom.recordBtn) {
+        dom.recordBtn.addEventListener("click", function () {
+          startShadowComparison(ctx);
+        });
+      }
+      if (dom.retryBtn) {
+        dom.retryBtn.addEventListener("click", function () {
+          stopShadowCapture({ silent: true });
+          startShadowComparison(ctx);
+        });
+      }
+      if (dom.speakBtn) {
+        dom.speakBtn.addEventListener("click", function () {
+          const target = getShadowTargetForCtx(ctx);
+          if (target.en) speakQuick(target.en, "en-US");
+        });
+      }
+      if (dom.slowBtn) {
+        dom.slowBtn.addEventListener("click", function () {
+          const target = getShadowTargetForCtx(ctx);
+          if (target.en) speakQuick(target.en, "en-US", { rate: 0.7 });
+        });
+      }
+      if (dom.pureRecBtn) {
+        dom.pureRecBtn.addEventListener("click", function () {
+          startPureLocalRecording(ctx);
+        });
+      }
+      if (dom.playbackBtn) {
+        dom.playbackBtn.addEventListener("click", playShadowRecording);
+      }
+    };
+    bindShadowCtxEvents("card");
+    bindShadowCtxEvents("modal");
+
+    if ($("cardShadowTargetToggleBtn")) {
+      $("cardShadowTargetToggleBtn").addEventListener("click", function () {
+        const cur = getCardShadowTarget();
+        state.shadow.cardTargetMode = cur.label.indexOf("例句") >= 0 ? "word" : "example";
+        syncCardShadowPanel();
+      });
+    }
+    if ($("closeShadowModalBtn")) {
+      $("closeShadowModalBtn").addEventListener("click", closeShadowPracticeModal);
+    }
+    if ($("shadowPlaybackAudio")) {
+      $("shadowPlaybackAudio").addEventListener("ended", function () {
+        syncShadowButtonsUI("card");
+        syncShadowButtonsUI("modal");
+      });
+      $("shadowPlaybackAudio").addEventListener("pause", function () {
+        syncShadowButtonsUI("card");
+        syncShadowButtonsUI("modal");
+      });
+    }
 
     // Headphone Carousel Player
     $("playerSourceSelect").addEventListener("change", function (ev) {
@@ -7065,6 +8293,43 @@
     }
 
     // v011 Unified Bilingual Follow Stage & Fullscreen Toggle Events
+    if ($("followShadowChallengeBtn")) {
+      $("followShadowChallengeBtn").addEventListener("click", function () {
+        const mode = state.consoleMode || "alt";
+        let targetEn = "";
+        let targetZh = "";
+        if (mode === "dialog") {
+          const active = getActiveScenario();
+          const lines = active && active.dialog && Array.isArray(active.dialog.lines) ? active.dialog.lines : [];
+          const line = lines[Math.min(Math.max(0, state.dialogPlayer.currentIndex), Math.max(0, lines.length - 1))];
+          if (line) {
+            targetEn = line.en || "";
+            targetZh = line.zh || "";
+          }
+        } else if (mode === "carousel") {
+          const q = state.player.queue || [];
+          const item = q[Math.min(Math.max(0, state.player.currentIndex), Math.max(0, q.length - 1))];
+          if (item) {
+            targetEn = item.exampleEn || item.word || "";
+            targetZh = item.exampleZh || item.meaningZh || "";
+          }
+        } else {
+          const q = state.altLoop.queue.length ? state.altLoop.queue : buildAltLoopQueue();
+          const item = q[Math.min(Math.max(0, state.altLoop.currentIndex), Math.max(0, q.length - 1))];
+          if (item) {
+            targetEn = item.exampleEn || item.word || "";
+            targetZh = item.exampleZh || item.meaningZh || "";
+          }
+        }
+        if (!targetEn) {
+          showToast("目前沒有可跟讀的英文句子", "warn");
+          return;
+        }
+        openShadowPracticeModal(targetEn, targetZh, {
+          title: "🎧 聽力跟讀挑戰"
+        });
+      });
+    }
     if ($("followFullscreenBtn")) {
       $("followFullscreenBtn").addEventListener("click", function () {
         toggleFollowFullscreen();
@@ -7109,8 +8374,12 @@
       });
     }
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape" && state.isFollowFullscreen) {
-        toggleFollowFullscreen(false);
+      if (ev.key === "Escape") {
+        if ($("shadowPracticeModal") && !$("shadowPracticeModal").hidden) {
+          closeShadowPracticeModal();
+        } else if (state.isFollowFullscreen) {
+          toggleFollowFullscreen(false);
+        }
       }
     });
 
@@ -7446,12 +8715,14 @@
       watermark.addEventListener("click", triggerDeepForceUpdate);
     }
 
-    // Close modals when clicking backdrop (camera modal must stop tracks!)
+    // Close modals when clicking backdrop (camera modal & shadow modal must stop tracks!)
     document.querySelectorAll(".modal-backdrop").forEach(function (backdrop) {
       backdrop.addEventListener("click", function (ev) {
         if (ev.target === backdrop) {
           if (backdrop.id === "cameraModal") {
             closeCameraModal();
+          } else if (backdrop.id === "shadowPracticeModal") {
+            closeShadowPracticeModal();
           } else {
             backdrop.hidden = true;
           }
@@ -7479,6 +8750,7 @@
     renderChatPromptChips();
     renderChatMessages();
     renderFlashcardSection();
+    renderWeaknessPanels();
     renderAltLoopUI();
     renderDialogSection();
     rebuildPlayerQueue();

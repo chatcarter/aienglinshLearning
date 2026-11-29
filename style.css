@@ -3230,7 +3230,10 @@ input[type="range"] {
   .speak-topic-btn,
   .speak-hint-actions .btn,
   .speak-correction-actions .btn,
-  .speak-rescue-actions .btn {
+  .speak-rescue-actions .btn,
+  .shadow-actions-bar .btn,
+  .weakness-item-actions .btn,
+  .live-follow-shadow-btn {
     min-height: 38px;
   }
 
@@ -3238,6 +3241,280 @@ input[type="range"] {
     width: 100%;
     flex: 1 1 100%;
   }
+}
+
+/* =========================================================================
+   v013B Shadow-Reading Word Comparison, Local Recording & Weakness Loop
+   ========================================================================= */
+.shadow-practice-card {
+  margin-top: 4px;
+  background: rgba(24, 30, 36, 0.85);
+  border: 1px solid rgba(0, 229, 255, 0.32);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.shadow-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shadow-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shadow-target-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.shadow-tokens-line {
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.65;
+  color: var(--text-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.shadow-word {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 5px;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.shadow-word.is-hit {
+  background: rgba(46, 213, 115, 0.2);
+  color: #5effa2;
+  border: 1px solid rgba(46, 213, 115, 0.52);
+  font-weight: 800;
+}
+
+.shadow-word.is-miss {
+  background: rgba(255, 107, 74, 0.2);
+  color: #ff8a65;
+  border: 1px solid rgba(255, 107, 74, 0.65);
+  text-decoration: underline wavy rgba(255, 107, 74, 0.8);
+  font-weight: 800;
+}
+
+.shadow-target-zh {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.shadow-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.shadow-actions-bar .btn.is-recording {
+  background: var(--danger);
+  border-color: #ff8a8a;
+  color: #ffffff;
+  animation: micPulse 1.2s infinite;
+}
+
+.shadow-result-row {
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shadow-result-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shadow-status-text {
+  font-size: 0.82rem;
+  color: var(--amber);
+}
+
+.shadow-recognized-box {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.shadow-recognized-label {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.shadow-recognized-text {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.modal-shadow-backdrop {
+  z-index: 10050;
+}
+
+.shadow-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg-surface);
+}
+
+.shadow-modal-close-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* Weakness Auto-Collection & Review Loop (v013B) */
+.weakness-drawer {
+  background: rgba(255, 159, 67, 0.08);
+  border: 1px solid rgba(255, 159, 67, 0.38);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.weakness-drawer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--amber);
+  list-style: none;
+}
+
+.weakness-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+
+.weakness-drawer-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weakness-review-section {
+  background: rgba(255, 159, 67, 0.07);
+  border: 1px solid rgba(255, 159, 67, 0.35);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.weakness-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weakness-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.weakness-title-wrap h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  color: var(--amber);
+}
+
+.weakness-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weakness-empty {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  padding: 8px 4px;
+}
+
+.weakness-item-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.weakness-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.weakness-item-en {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.weakness-item-zh {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.weakness-item-note {
+  font-size: 0.8rem;
+  color: var(--amber);
+  word-break: break-word;
+}
+
+.weakness-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 /* Toast Notifications */

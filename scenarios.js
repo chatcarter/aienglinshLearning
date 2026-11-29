@@ -738,6 +738,12 @@
 
     const dialog = normalizeDialog(raw.dialog || raw.dialogLines || raw.abDialog);
     const storyBrief = normalizeStoryBrief(raw.storyBrief);
+    const rawWeaknesses = Array.isArray(raw.weaknesses)
+      ? raw.weaknesses
+      : raw.storyBrief && Array.isArray(raw.storyBrief.weaknesses)
+      ? raw.storyBrief.weaknesses
+      : [];
+    const weaknesses = normalizeWeaknesses(rawWeaknesses);
 
     return {
       id: id,
@@ -752,8 +758,73 @@
       dialogues: dialogues,
       chatHistory: chatHistory,
       storyBrief: storyBrief,
+      weaknesses: weaknesses,
       dialog: dialog
     };
+  }
+
+  function normalizeWeaknessKey(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/[’‘]/g, "'")
+      .replace(/[^a-z0-9'\s]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normalizeWeaknessItem(raw, idx) {
+    if (!raw) return null;
+    const obj = typeof raw === "string" ? { en: raw } : raw;
+    if (typeof obj !== "object") return null;
+    const en = String(obj.en || obj.sentence || obj.betterEn || obj.text || "").trim();
+    if (!en) return null;
+    const missed = Array.isArray(obj.missedWords)
+      ? obj.missedWords.map(function (w) { return String(w || "").trim(); }).filter(Boolean).slice(0, 12)
+      : [];
+    const failCount = Math.max(1, parseInt(obj.failCount, 10) || 1);
+    const acc =
+      typeof obj.lastAccuracy === "number" && isFinite(obj.lastAccuracy)
+        ? Math.max(0, Math.min(100, Math.round(obj.lastAccuracy)))
+        : null;
+    return {
+      id: String(obj.id || "wk_" + (idx || 0) + "_" + Math.abs(en.length * 31)),
+      en: en,
+      zh: String(obj.zh || obj.meaningZh || obj.translation || "").trim(),
+      note: String(obj.note || "").trim(),
+      source: obj.source === "correction" ? "correction" : "shadow",
+      missedWords: missed,
+      failCount: failCount,
+      lastAccuracy: acc,
+      addedAt: String(obj.addedAt || "")
+    };
+  }
+
+  function normalizeWeaknesses(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const map = new Map();
+    rawList.forEach(function (entry, idx) {
+      const item = normalizeWeaknessItem(entry, idx);
+      if (!item) return;
+      const key = normalizeWeaknessKey(item.en);
+      if (!key) return;
+      if (map.has(key)) {
+        const prev = map.get(key);
+        map.set(key, {
+          id: prev.id || item.id,
+          en: item.en || prev.en,
+          zh: item.zh || prev.zh,
+          note: item.note || prev.note,
+          source: item.source || prev.source,
+          missedWords: item.missedWords.length ? item.missedWords : prev.missedWords,
+          failCount: Math.max(prev.failCount || 1, item.failCount || 1),
+          lastAccuracy: item.lastAccuracy !== null ? item.lastAccuracy : prev.lastAccuracy,
+          addedAt: item.addedAt || prev.addedAt
+        });
+      } else {
+        map.set(key, item);
+      }
+    });
+    return Array.from(map.values()).slice(-80);
   }
 
   function normalizeStoryBrief(rawStory) {
@@ -898,8 +969,14 @@
         };
       })
     };
-    if (sc.storyBrief) {
-      payload.storyBrief = sc.storyBrief;
+    const weaknesses = normalizeWeaknesses(sc.weaknesses || []);
+    if (sc.storyBrief || weaknesses.length > 0) {
+      payload.storyBrief = Object.assign({}, sc.storyBrief || {}, {
+        weaknesses: weaknesses
+      });
+    }
+    if (weaknesses.length > 0) {
+      payload.weaknesses = weaknesses;
     }
     if (sc.dialog) {
       payload.dialog = sc.dialog;
@@ -914,6 +991,9 @@
     normalizeScenario: normalizeScenario,
     normalizeDialog: normalizeDialog,
     normalizeStoryBrief: normalizeStoryBrief,
+    normalizeWeaknessKey: normalizeWeaknessKey,
+    normalizeWeaknessItem: normalizeWeaknessItem,
+    normalizeWeaknesses: normalizeWeaknesses,
     toGasScenario: toGasScenario
   };
 })(window);
