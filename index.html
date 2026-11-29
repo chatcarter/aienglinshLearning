@@ -20,6 +20,9 @@
       </div>
 
       <div class="header-right">
+        <button type="button" class="sync-badge sync-badge-cache" id="cloudSyncBadge" title="點擊立即與 Google Sheets 雲端雙向同步">
+          🔄 連線同步中...
+        </button>
         <button type="button" class="btn btn-outline btn-sm" id="openSettingsBtn" aria-label="開啟語音與 API 設定">
           ⚙️ 設定
         </button>
@@ -34,6 +37,9 @@
           <span id="activeScenarioSummary" class="scenario-summary">載入中...</span>
         </div>
         <div class="scenario-bar-actions">
+          <button type="button" class="btn btn-cyan btn-sm btn-camera-entry" id="openCameraBtn">
+            📷 場景拍攝
+          </button>
           <button type="button" class="btn btn-amber btn-sm" id="openCustomScenarioBtn">
             ＋ 新增 / 匯入情境
           </button>
@@ -486,8 +492,32 @@
 
         <hr class="divider" />
 
+        <details class="gas-details">
+          <summary>☁️ Google Sheets / GAS 雲端同步與 AI 中繼設定（已內建預設連線）</summary>
+          <div class="gas-details-body">
+            <div class="form-group">
+              <label for="gasUrlInput">GAS Web App URL（預設已啟用跨裝置同步與雲端 AI）</label>
+              <input
+                type="url"
+                id="gasUrlInput"
+                class="text-input"
+                placeholder="https://script.google.com/macros/s/.../exec"
+              />
+              <small class="help-text">
+                所有裝置預設共用雲端 GAS 中繼與 Google Sheets 題庫，無需重複輸入 API Key；若需切換個人部署網址可於此微調。
+              </small>
+            </div>
+            <div class="gas-actions-row">
+              <button type="button" class="btn btn-outline btn-sm" id="resetGasUrlBtn">↺ 恢復預設 GAS 網址</button>
+              <button type="button" class="btn btn-green btn-sm" id="manualSyncNowBtn">☁️ 立即從雲端同步</button>
+            </div>
+          </div>
+        </details>
+
+        <hr class="divider" />
+
         <div class="form-group">
-          <label for="geminiApiKeyInput">Gemini API Key（選填，僅儲存於本機瀏覽器 localStorage）</label>
+          <label for="geminiApiKeyInput">本機備援 Gemini API Key（選填，僅當 GAS 離線時作為個人備援）</label>
           <input
             type="password"
             id="geminiApiKeyInput"
@@ -518,9 +548,85 @@
     </div>
   </div>
 
+  <!-- MODAL 3: Multimodal Camera Scene Capture (Photo max 10 / Video max 1 min) -->
+  <div class="modal-backdrop camera-backdrop" id="cameraModal" hidden>
+    <div class="modal-dialog camera-dialog" role="dialog" aria-modal="true" aria-labelledby="cameraModalTitle">
+      <div class="modal-header camera-header">
+        <div class="camera-title-group">
+          <h2 id="cameraModalTitle">📷 場景拍攝學習工作台</h2>
+          <span class="camera-zero-save-tag">🔒 純記憶體串流・不存手機相簿</span>
+        </div>
+        <div class="camera-header-actions">
+          <button type="button" class="btn btn-outline btn-sm" id="camSwitchBtn" title="切換前後鏡頭">🔄 切換鏡頭</button>
+          <button type="button" class="btn btn-outline btn-sm" id="closeCameraModalBtn" aria-label="關閉相機並釋放資源">✕</button>
+        </div>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div class="camera-mode-bar">
+        <button type="button" class="btn btn-sm btn-cyan" id="camModePhotoBtn">📸 拍照模式（最多 10 張）</button>
+        <button type="button" class="btn btn-sm btn-outline" id="camModeVideoBtn">🎥 錄影模式（最長 1 分鐘）</button>
+      </div>
+
+      <!-- Video Preview Stage -->
+      <div class="camera-viewport-wrap">
+        <video id="cameraVideo" playsinline muted autoplay></video>
+
+        <div class="camera-hud-top">
+          <span class="camera-rec-badge" id="cameraRecBadge" hidden>● REC 抽幀中</span>
+          <span class="camera-timer" id="cameraTimer" hidden>00:00 / 01:00</span>
+          <span class="camera-counter" id="cameraCounter">0 / 10 張</span>
+        </div>
+
+        <div class="camera-progress-track">
+          <div class="camera-progress-fill" id="cameraProgressFill"></div>
+        </div>
+
+        <div class="camera-error-box" id="cameraErrorBox" hidden>
+          <p id="cameraErrorMsg">無法啟動相機，請確認瀏覽器已授予相機權限。</p>
+          <button type="button" class="btn btn-cyan btn-sm" id="cameraRetryBtn">🔄 重新啟動相機</button>
+        </div>
+
+        <div class="camera-loading-overlay" id="cameraLoadingOverlay" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="camera-loading-text" id="cameraLoadingText">AI 正在分析拍攝場景並生成雙語字卡...</div>
+        </div>
+      </div>
+
+      <!-- Compressed Thumbnail Strip -->
+      <div class="camera-thumbs-section">
+        <div class="camera-thumbs-header">
+          <span>已擷取畫面（自動壓縮 ≤150KB/張）</span>
+          <button type="button" class="btn btn-outline btn-sm" id="cameraClearBtn" disabled>🧹 清空重拍</button>
+        </div>
+        <div class="camera-thumb-strip" id="cameraThumbStrip">
+          <div class="camera-thumb-empty">尚未拍攝畫面，請點擊下方快門或開始錄影抽幀</div>
+        </div>
+      </div>
+
+      <!-- Optional Context Note & Controls -->
+      <div class="camera-bottom-controls">
+        <div class="form-group">
+          <label class="sr-only" for="cameraNoteInput">情境補充備註（選填）</label>
+          <input
+            type="text"
+            id="cameraNoteInput"
+            class="text-input"
+            placeholder="補充備註（選填，如：小朋友英文課本第3課、客廳物品、超市蔬果）"
+            autocomplete="off"
+          />
+        </div>
+        <div class="camera-action-buttons">
+          <button type="button" class="btn btn-amber btn-lg" id="cameraCaptureBtn">📸 拍攝照片</button>
+          <button type="button" class="btn btn-green btn-lg" id="cameraAnalyzeBtn" disabled>✨ 分析場景生成英文</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Fixed Bottom-Left Version Watermark -->
   <div class="version-watermark" id="versionWatermark" title="系統版本與最新發版時間">
-    第002版 2026/11/29 14:46
+    第003版 2026/11/29 15:12
   </div>
 
   <!-- Toast Notification Container -->

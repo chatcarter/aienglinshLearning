@@ -7,9 +7,12 @@
   "use strict";
 
   const APP_META = {
-    version: "第002版",
-    updatedAt: "2026/11/29 14:46"
+    version: "第003版",
+    updatedAt: "2026/11/29 15:12"
   };
+
+  const DEFAULT_GAS_URL =
+    "https://script.google.com/macros/s/AKfycbw4IRI_oqMIJKa7OL9Xa69S-CvlxqsTolJAVR3DK__gknjyN2tiaruYM0JTAxfAnSKK/exec";
 
   const STORAGE_KEYS = {
     CUSTOM_SCENARIOS: "ai_eng_custom_scenarios_v1",
@@ -20,6 +23,7 @@
   };
 
   const DEFAULT_SETTINGS = {
+    gasUrl: DEFAULT_GAS_URL,
     geminiApiKey: "",
     geminiModel: "gemini-2.5-flash",
     enVoiceUri: "",
@@ -62,7 +66,22 @@
     },
 
     // YouTube parser staging
-    ytParsedItems: []
+    ytParsedItems: [],
+
+    // Camera multimodal scene capture state (RAM-only, never persisted to album)
+    camera: {
+      mode: "photo", // "photo" | "video"
+      facingMode: "environment", // "environment" | "user"
+      stream: null,
+      frames: [], // [{ id, base64, dataUrl, sizeKb }]
+      maxFrames: 10,
+      maxVideoSec: 60,
+      frameIntervalSec: 5,
+      isRecording: false,
+      elapsedSec: 0,
+      tickTimerId: null,
+      isAnalyzing: false
+    }
   };
 
   const $ = function (id) {
@@ -162,9 +181,12 @@
     localStorage.setItem(STORAGE_KEYS.CUSTOM_SCENARIOS, JSON.stringify(customOnly));
   }
 
-  function saveFavorites() {
+  function saveFavorites(options) {
     localStorage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(state.favorites));
     updateFavBadge();
+    if (!options || !options.skipCloud) {
+      syncFavoritesToCloud();
+    }
   }
 
   function saveSettings() {
@@ -187,7 +209,7 @@
     );
   }
 
-  function addOrUpdateScenario(rawScenario) {
+  function addOrUpdateScenario(rawScenario, options) {
     const normalized = window.ScenarioLibrary.normalizeScenario(rawScenario, state.scenarios.length);
     if (!normalized) return null;
 
@@ -213,7 +235,194 @@
     state.activeScenarioId = normalized.id;
     localStorage.setItem(STORAGE_KEYS.ACTIVE_SCENARIO_ID, state.activeScenarioId);
     saveCustomScenarios();
+
+    if ((!options || !options.skipCloud) && normalized.source !== "builtin") {
+      pushScenarioToCloud(normalized);
+    }
     return normalized;
+  }
+
+  // =========================================================================
+  // Google Apps Script (GAS) Cloud Sync & Safe AI Relay
+  // =========================================================================
+  function getGasUrl() {
+    const custom = (state.settings.gasUrl || "").trim();
+    return custom || DEFAULT_GAS_URL;
+  }
+
+  function setCloudSyncStatus(status, customLabel) {
+    const badge = $("cloudSyncBadge");
+    if (!badge) return;
+    badge.classList.remove("sync-badge-ok", "sync-badge-syncing", "sync-badge-cache");
+    if (status === "ok") {
+      badge.classList.add("sync-badge-ok");
+      badge.textContent = customLabel || "☁️ 雲端已同步";
+    } else if (status === "syncing") {
+      badge.classList.add("sync-badge-syncing");
+      badge.textContent = customLabel || "🔄 同步中...";
+    } else {
+      badge.classList.add("sync-badge-cache");
+      badge.textContent = customLabel || "💾 離線快取";
+    }
+  }
+
+  async function gasGetAll() {
+    const baseUrl = getGasUrl();
+    const sep = baseUrl.includes("?") ? "&" : "?";
+    const res = await fetch(baseUrl + sep + "action=getAll", {
+      method: "GET",
+      redirect: "follow"
+    });
+    if (!res.ok) {
+      throw new Error("GAS HTTP " + res.status);
+    }
+    const text = await res.text();
+    return safeJsonParse(text, null);
+  }
+
+  async function gasPost(payload) {
+    const baseUrl = getGasUrl();
+    const res = await fetch(baseUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8"
+      },
+      redirect: "follow",
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      throw new Error("GAS POST HTTP " + res.status);
+    }
+    const text = await res.text();
+    const parsed = safeJsonParse(text, null);
+    if (!parsed) {
+      throw new Error("GAS 回傳非 JSON 格式");
+    }
+    if (parsed.ok === false || parsed.status === "error") {
+      throw new Error(parsed.error || parsed.message || "GAS 執行失敗");
+    }
+    return parsed;
+  }
+
+  function extractJsonFromRelay(res) {
+    if (!res || typeof res !== "object") return null;
+    if (res.data && typeof res.data === "object") return res.data;
+    if (res.result && typeof res.result === "object") return res.result;
+    if (typeof res.text === "string") {
+      const cleaned = res.text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+      return safeJsonParse(cleaned, null);
+    }
+    return res;
+  }
+
+  async function syncFromCloud(manualTrigger) {
+    setCloudSyncStatus("syncing");
+    try {
+      const payload = await gasGetAll();
+      if (!payload || typeof payload !== "object") {
+        throw new Error("無法解析雲端回傳格式");
+      }
+
+      const rawCloudScenarios = Array.isArray(payload.scenarios)
+        ? payload.scenarios
+        : payload.data && Array.isArray(payload.data.scenarios)
+        ? payload.data.scenarios
+        : Array.isArray(payload)
+        ? payload
+        : [];
+
+      const builtins = (window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || [];
+      const localCustoms = state.scenarios.filter(function (s) {
+        return s.source !== "builtin";
+      });
+
+      const mergedMap = new Map();
+      localCustoms.forEach(function (sc) {
+        mergedMap.set(sc.id, sc);
+      });
+      rawCloudScenarios.forEach(function (raw, idx) {
+        const norm = window.ScenarioLibrary.normalizeScenario(raw, idx);
+        if (norm && norm.source !== "builtin") {
+          mergedMap.set(norm.id, norm);
+        }
+      });
+
+      state.scenarios = builtins.concat(Array.from(mergedMap.values()));
+      saveCustomScenarios();
+
+      const cloudFavs = Array.isArray(payload.favorites)
+        ? payload.favorites
+        : payload.data && Array.isArray(payload.data.favorites)
+        ? payload.data.favorites
+        : null;
+      if (cloudFavs) {
+        const favMap = new Map();
+        state.favorites.forEach(function (f) {
+          if (f && f.word) favMap.set(f.word.toLowerCase(), f);
+        });
+        cloudFavs.forEach(function (f) {
+          if (f && f.word) favMap.set(f.word.toLowerCase(), f);
+        });
+        state.favorites = Array.from(favMap.values());
+        saveFavorites({ skipCloud: true });
+      }
+
+      const activeStillExists = state.scenarios.some(function (s) {
+        return s.id === state.activeScenarioId;
+      });
+      if (!activeStillExists && state.scenarios.length > 0) {
+        state.activeScenarioId = state.scenarios[0].id;
+      }
+
+      renderAll();
+      setCloudSyncStatus("ok");
+      if (manualTrigger) {
+        showToast("已從 Google Sheets 同步最新雲端題庫 ☁️", "success");
+      }
+    } catch (err) {
+      setCloudSyncStatus("cache");
+      if (manualTrigger) {
+        showToast("雲端同步暫時無法連線，已使用本機快取 (" + err.message + ")", "warn");
+      }
+    }
+  }
+
+  async function pushScenarioToCloud(scenario) {
+    setCloudSyncStatus("syncing", "🔄 上傳雲端中...");
+    try {
+      await gasPost({
+        action: "saveScenario",
+        scenario: scenario
+      });
+      setCloudSyncStatus("ok");
+    } catch (_) {
+      setCloudSyncStatus("cache");
+    }
+  }
+
+  async function deleteScenarioFromCloud(scenarioId) {
+    setCloudSyncStatus("syncing", "🔄 同步刪除中...");
+    try {
+      await gasPost({
+        action: "deleteScenario",
+        id: scenarioId
+      });
+      setCloudSyncStatus("ok");
+    } catch (_) {
+      setCloudSyncStatus("cache");
+    }
+  }
+
+  async function syncFavoritesToCloud() {
+    try {
+      await gasPost({
+        action: "saveFavorites",
+        favorites: state.favorites
+      });
+      setCloudSyncStatus("ok");
+    } catch (_) {
+      setCloudSyncStatus("cache");
+    }
   }
 
   // =========================================================================
@@ -417,8 +626,11 @@
     const badge = $("aiModeBadge");
     if (!badge) return;
     if (state.settings.geminiApiKey.trim()) {
-      badge.textContent = "✨ Gemini AI 即時對話模式";
+      badge.textContent = "✨ GAS 雲端 + 本機 Gemini AI";
       badge.className = "badge badge-amber";
+    } else if (getGasUrl()) {
+      badge.textContent = "☁️ GAS 雲端 AI 安全中繼";
+      badge.className = "badge badge-cyan";
     } else {
       badge.textContent = "⚡ 離線情境智慧引擎";
       badge.className = "badge badge-cyan";
@@ -645,12 +857,6 @@
 
   async function generateDialogueReply(userInput) {
     const scenario = getActiveScenario();
-    const apiKey = state.settings.geminiApiKey.trim();
-
-    if (!apiKey) {
-      return buildOfflineDialogueReply(userInput);
-    }
-
     const scenarioTitle = scenario ? scenario.title : "日常生活英文";
     const prompt = [
       "You are an encouraging bilingual English coach for Traditional Chinese (Taiwan) learners.",
@@ -668,13 +874,37 @@
       "}"
     ].join("\n");
 
-    try {
-      const parsed = await callGeminiJson(prompt);
-      return ensureStructuredResponse(parsed);
-    } catch (err) {
-      showToast("Gemini 連線失敗，已自動切換為離線情境引擎 (" + err.message + ")", "warn");
-      return buildOfflineDialogueReply(userInput);
+    // 1. Prefer GAS Cloud AI Relay (zero client-side API key required)
+    if (getGasUrl()) {
+      try {
+        const gasRes = await gasPost({
+          action: "chat",
+          scenarioTitle: scenarioTitle,
+          userMessage: userInput,
+          prompt: prompt
+        });
+        const relayParsed = extractJsonFromRelay(gasRes);
+        if (relayParsed && (relayParsed.replyEn || relayParsed.replyZh)) {
+          return ensureStructuredResponse(relayParsed);
+        }
+      } catch (_) {
+        // Fallback to local API key or offline engine below
+      }
     }
+
+    // 2. Fallback to optional local Gemini API key if provided
+    const apiKey = state.settings.geminiApiKey.trim();
+    if (apiKey) {
+      try {
+        const parsed = await callGeminiJson(prompt);
+        return ensureStructuredResponse(parsed);
+      } catch (err) {
+        showToast("Gemini 連線失敗，已自動切換為離線情境引擎 (" + err.message + ")", "warn");
+      }
+    }
+
+    // 3. Offline built-in smart scenario engine
+    return buildOfflineDialogueReply(userInput);
   }
 
   function addVocabToFavorites(vocabItem, exampleEn, exampleZh) {
@@ -1608,11 +1838,6 @@
       showToast("請先貼上 YouTube 字幕或逐字稿", "warn");
       return;
     }
-    if (!state.settings.geminiApiKey.trim()) {
-      showToast("尚未填入 Gemini API Key，改用離線智慧解析", "warn");
-      handleYoutubeOfflineParse();
-      return;
-    }
 
     const btn = $("ytParseAiBtn");
     btn.disabled = true;
@@ -1626,15 +1851,40 @@
     ].join("\n");
 
     try {
-      const res = await callGeminiJson(prompt);
-      const extracted = Array.isArray(res && res.items) ? res.items : [];
+      let extracted = [];
+
+      // 1. Try GAS Cloud AI Relay first
+      if (getGasUrl()) {
+        try {
+          const gasRes = await gasPost({
+            action: "parseYoutube",
+            title: $("ytTitleInput").value.trim(),
+            youtubeUrl: $("ytUrlInput").value.trim(),
+            transcript: raw.slice(0, 6000),
+            prompt: prompt
+          });
+          const relayData = extractJsonFromRelay(gasRes);
+          if (relayData && Array.isArray(relayData.items)) {
+            extracted = relayData.items;
+          }
+        } catch (_) {
+          // Continue to local key fallback or offline parser
+        }
+      }
+
+      // 2. Fallback to optional local Gemini API key
+      if (extracted.length === 0 && state.settings.geminiApiKey.trim()) {
+        const res = await callGeminiJson(prompt);
+        extracted = Array.isArray(res && res.items) ? res.items : [];
+      }
+
       if (extracted.length === 0) {
-        throw new Error("AI 未回傳有效字卡");
+        throw new Error("未取得雲端 AI 萃取結果，改用離線智慧切分");
       }
       renderYoutubeParsedPreview(extracted);
-      showToast("Gemini AI 解析完成！共產生 " + extracted.length + " 張字卡", "success");
+      showToast("AI 解析完成！共產生 " + extracted.length + " 張字卡", "success");
     } catch (err) {
-      showToast("AI 解析失敗 (" + err.message + ")，自動改用離線解析", "warn");
+      showToast(err.message + "，自動使用離線智慧解析", "warn");
       handleYoutubeOfflineParse();
     } finally {
       btn.disabled = false;
@@ -1788,15 +2038,456 @@
     const active = getActiveScenario();
     if (!active || active.source === "builtin") return;
 
+    const deletedId = active.id;
     state.scenarios = state.scenarios.filter(function (s) {
-      return s.id !== active.id;
+      return s.id !== deletedId;
     });
     saveCustomScenarios();
+    deleteScenarioFromCloud(deletedId);
     const fallback = state.scenarios[0];
     if (fallback) {
       selectScenario(fallback.id);
     }
     showToast("已刪除自訂情境「" + active.title + "」", "warn");
+  }
+
+  // =========================================================================
+  // Multimodal Camera Scene Capture Engine (RAM-only, max 10 frames / 60s)
+  // =========================================================================
+  function stopCameraStream() {
+    if (state.camera.stream) {
+      try {
+        state.camera.stream.getTracks().forEach(function (track) {
+          track.stop();
+        });
+      } catch (_) {}
+      state.camera.stream = null;
+    }
+    const videoEl = $("cameraVideo");
+    if (videoEl) {
+      videoEl.srcObject = null;
+    }
+  }
+
+  function clearCameraTimers() {
+    if (state.camera.tickTimerId) {
+      clearInterval(state.camera.tickTimerId);
+      state.camera.tickTimerId = null;
+    }
+  }
+
+  function formatMmSs(totalSec) {
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  function updateCameraControlsUI() {
+    const cam = state.camera;
+    const count = cam.frames.length;
+    const isPhoto = cam.mode === "photo";
+
+    $("camModePhotoBtn").className = "btn btn-sm " + (isPhoto ? "btn-cyan" : "btn-outline");
+    $("camModeVideoBtn").className = "btn btn-sm " + (!isPhoto ? "btn-cyan" : "btn-outline");
+
+    $("cameraCounter").textContent = count + " / " + cam.maxFrames + " 張";
+    $("cameraProgressFill").style.width = Math.min(100, (count / cam.maxFrames) * 100) + "%";
+
+    $("cameraRecBadge").hidden = !cam.isRecording;
+    $("cameraTimer").hidden = isPhoto && !cam.isRecording;
+    $("cameraTimer").textContent = formatMmSs(cam.elapsedSec) + " / " + formatMmSs(cam.maxVideoSec);
+
+    const captureBtn = $("cameraCaptureBtn");
+    if (isPhoto) {
+      captureBtn.textContent = count >= cam.maxFrames ? "已達上限 (10張)" : "📸 拍攝照片";
+      captureBtn.className = "btn btn-amber btn-lg";
+      captureBtn.disabled = count >= cam.maxFrames || cam.isAnalyzing || !cam.stream;
+    } else if (cam.isRecording) {
+      captureBtn.textContent = "⏹ 停止錄影抽幀";
+      captureBtn.className = "btn btn-danger btn-lg";
+      captureBtn.disabled = cam.isAnalyzing;
+    } else {
+      captureBtn.textContent = count >= cam.maxFrames ? "已達上限 (10張)" : "🎥 開始 1 分鐘錄影抽幀";
+      captureBtn.className = "btn btn-amber btn-lg";
+      captureBtn.disabled = count >= cam.maxFrames || cam.isAnalyzing;
+    }
+
+    $("cameraClearBtn").disabled = count === 0 || cam.isRecording || cam.isAnalyzing;
+    $("cameraAnalyzeBtn").disabled = count === 0 || cam.isAnalyzing;
+    $("camSwitchBtn").disabled = cam.isRecording || cam.isAnalyzing;
+  }
+
+  function renderCameraThumbs() {
+    const strip = $("cameraThumbStrip");
+    if (!strip) return;
+    strip.innerHTML = "";
+
+    if (state.camera.frames.length === 0) {
+      strip.appendChild(
+        createEl("div", "camera-thumb-empty", "尚未拍攝畫面，請點擊下方快門或開始錄影抽幀")
+      );
+      updateCameraControlsUI();
+      return;
+    }
+
+    state.camera.frames.forEach(function (frame, idx) {
+      const box = createEl("div", "camera-thumb-item");
+      const img = document.createElement("img");
+      img.src = frame.dataUrl;
+      img.alt = "場景擷取畫面 " + (idx + 1);
+      box.appendChild(img);
+
+      box.appendChild(createEl("span", "camera-thumb-size", frame.sizeKb + "KB"));
+
+      const delBtn = createEl("button", "camera-thumb-del", "×");
+      delBtn.type = "button";
+      delBtn.title = "刪除此張重拍";
+      delBtn.addEventListener("click", function () {
+        if (state.camera.isAnalyzing) return;
+        state.camera.frames.splice(idx, 1);
+        renderCameraThumbs();
+      });
+      box.appendChild(delBtn);
+      strip.appendChild(box);
+    });
+
+    updateCameraControlsUI();
+  }
+
+  async function startCameraStream() {
+    stopCameraStream();
+    const errorBox = $("cameraErrorBox");
+    errorBox.hidden = true;
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      errorBox.hidden = false;
+      $("cameraErrorMsg").textContent = "此瀏覽器環境不支援即時相機串流（需 HTTPS 或 localhost）。";
+      updateCameraControlsUI();
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: state.camera.facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
+      state.camera.stream = stream;
+      const videoEl = $("cameraVideo");
+      videoEl.srcObject = stream;
+      await videoEl.play();
+      updateCameraControlsUI();
+    } catch (err) {
+      errorBox.hidden = false;
+      $("cameraErrorMsg").textContent =
+        "無法開啟相機鏡頭，請允許相機權限或切換裝置 (" + (err.message || err.name) + ")";
+      updateCameraControlsUI();
+    }
+  }
+
+  function compressVideoFrame() {
+    const videoEl = $("cameraVideo");
+    if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) return null;
+
+    const maxLongSide = 1024;
+    const vw = videoEl.videoWidth;
+    const vh = videoEl.videoHeight;
+    const scale = Math.min(1, maxLongSide / Math.max(vw, vh));
+    const targetW = Math.max(1, Math.round(vw * scale));
+    const targetH = Math.max(1, Math.round(vh * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(videoEl, 0, 0, targetW, targetH);
+
+    // Encode JPEG at 0.75 quality and clamp <= 150KB
+    const qualities = [0.75, 0.62, 0.5];
+    let dataUrl = "";
+    let base64 = "";
+    let byteSize = 0;
+
+    for (let i = 0; i < qualities.length; i += 1) {
+      dataUrl = canvas.toDataURL("image/jpeg", qualities[i]);
+      base64 = dataUrl.split(",")[1] || "";
+      byteSize = Math.round((base64.length * 3) / 4);
+      if (byteSize <= 150 * 1024) break;
+    }
+
+    return {
+      id: "frame-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+      dataUrl: dataUrl,
+      base64: base64,
+      sizeKb: Math.max(1, Math.round(byteSize / 1024))
+    };
+  }
+
+  function captureCompressedFrame() {
+    if (state.camera.frames.length >= state.camera.maxFrames) {
+      showToast("已達最多 10 張畫面上限", "warn");
+      return false;
+    }
+    if (!state.camera.stream) {
+      showToast("相機尚未啟動，請先開啟鏡頭", "warn");
+      return false;
+    }
+    const frame = compressVideoFrame();
+    if (!frame) {
+      showToast("影像尚未就緒，請稍候再拍", "warn");
+      return false;
+    }
+    state.camera.frames.push(frame);
+    renderCameraThumbs();
+    return true;
+  }
+
+  function stopVideoRecording(releaseCamera) {
+    clearCameraTimers();
+    state.camera.isRecording = false;
+    if (releaseCamera) {
+      stopCameraStream();
+    }
+    updateCameraControlsUI();
+  }
+
+  async function toggleVideoRecording() {
+    if (state.camera.isRecording) {
+      stopVideoRecording(false);
+      showToast("已停止錄影抽幀，共擷取 " + state.camera.frames.length + " 張代表畫面", "success");
+      return;
+    }
+
+    if (state.camera.frames.length >= state.camera.maxFrames) {
+      showToast("目前已滿 10 張，請先清空重拍或直接分析", "warn");
+      return;
+    }
+
+    if (!state.camera.stream) {
+      await startCameraStream();
+      if (!state.camera.stream) return;
+    }
+
+    state.camera.isRecording = true;
+    state.camera.elapsedSec = 0;
+    captureCompressedFrame();
+    updateCameraControlsUI();
+
+    state.camera.tickTimerId = setInterval(function () {
+      if (!state.camera.isRecording) return;
+      state.camera.elapsedSec += 1;
+
+      if (
+        state.camera.elapsedSec > 0 &&
+        state.camera.elapsedSec % state.camera.frameIntervalSec === 0 &&
+        state.camera.frames.length < state.camera.maxFrames
+      ) {
+        captureCompressedFrame();
+      }
+
+      if (
+        state.camera.elapsedSec >= state.camera.maxVideoSec ||
+        state.camera.frames.length >= state.camera.maxFrames
+      ) {
+        // Reached 1 minute or 10 frames -> stop and release camera hardware automatically
+        stopVideoRecording(true);
+        showToast(
+          "已完成最長 1 分鐘輕量抽幀（共 " + state.camera.frames.length + " 張），鏡頭已自動釋放",
+          "success"
+        );
+        return;
+      }
+
+      updateCameraControlsUI();
+    }, 1000);
+  }
+
+  function setCameraMode(mode) {
+    if (state.camera.isRecording) {
+      stopVideoRecording(false);
+    }
+    state.camera.mode = mode;
+    state.camera.elapsedSec = 0;
+    updateCameraControlsUI();
+  }
+
+  async function switchCameraFacing() {
+    if (state.camera.isRecording || state.camera.isAnalyzing) return;
+    state.camera.facingMode = state.camera.facingMode === "environment" ? "user" : "environment";
+    await startCameraStream();
+  }
+
+  function clearCameraFrames() {
+    state.camera.frames = [];
+    state.camera.elapsedSec = 0;
+    renderCameraThumbs();
+    if (!state.camera.stream && !$("cameraModal").hidden) {
+      startCameraStream();
+    }
+  }
+
+  function openCameraModal() {
+    state.camera.elapsedSec = 0;
+    state.camera.isAnalyzing = false;
+    $("cameraLoadingOverlay").hidden = true;
+    openModal("cameraModal");
+    renderCameraThumbs();
+    startCameraStream();
+  }
+
+  function closeCameraModal() {
+    stopVideoRecording(true);
+    state.camera.frames = [];
+    state.camera.isAnalyzing = false;
+    $("cameraLoadingOverlay").hidden = true;
+    closeModal("cameraModal");
+  }
+
+  async function callGeminiVisionFallback(frames, note) {
+    const apiKey = state.settings.geminiApiKey.trim();
+    if (!apiKey) return null;
+
+    const model = state.settings.geminiModel || "gemini-2.5-flash";
+    const endpoint =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent?key=" +
+      encodeURIComponent(apiKey);
+
+    const promptText = [
+      "Analyze these real-world photos/frames and create a practical English learning scenario pack for Traditional Chinese (Taiwan) learners.",
+      note ? "User context note: " + note : "",
+      "Return ONLY valid JSON:",
+      '{ "title": "簡短中文情境名稱", "subtitle": "一句話情境說明", "category": "場景拍攝", "items": [{ "word": "...", "partOfSpeech": "noun/phrase/verb", "meaningZh": "繁體中文意思", "exampleEn": "natural English sentence", "exampleZh": "繁體中文翻譯" }] }'
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const parts = [{ text: promptText }].concat(
+      frames.map(function (f) {
+        return {
+          inlineData: {
+            mimeType: "image/jpeg",
+            data: f.base64
+          }
+        };
+      })
+    );
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: parts }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.5
+        }
+      })
+    });
+    if (!res.ok) throw new Error("Gemini Vision HTTP " + res.status);
+    const data = await res.json();
+    const text =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].text;
+    return safeJsonParse(
+      String(text || "").replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim(),
+      null
+    );
+  }
+
+  async function analyzeCapturedScene() {
+    if (state.camera.frames.length === 0 || state.camera.isAnalyzing) return;
+
+    // Immediately stop recording and release camera hardware before network upload
+    stopVideoRecording(true);
+    state.camera.isAnalyzing = true;
+    updateCameraControlsUI();
+
+    const loadingOverlay = $("cameraLoadingOverlay");
+    const loadingText = $("cameraLoadingText");
+    loadingOverlay.hidden = false;
+    loadingText.textContent = "正在壓縮並上傳 " + state.camera.frames.length + " 張畫面進行 AI 雙語分析...";
+
+    const note = $("cameraNoteInput").value.trim();
+    const framesCopy = state.camera.frames.slice();
+
+    try {
+      let analyzed = null;
+
+      // 1. Primary path: GAS Cloud Vision Relay
+      if (getGasUrl()) {
+        try {
+          const gasRes = await gasPost({
+            action: "analyzeScene",
+            note: note,
+            mimeType: "image/jpeg",
+            images: framesCopy.map(function (f) {
+              return f.base64;
+            })
+          });
+          const candidate =
+            (gasRes && gasRes.scenario) || extractJsonFromRelay(gasRes);
+          if (candidate && Array.isArray(candidate.items) && candidate.items.length > 0) {
+            analyzed = candidate;
+          }
+        } catch (gasErr) {
+          if (!state.settings.geminiApiKey.trim()) {
+            throw gasErr;
+          }
+        }
+      }
+
+      // 2. Fallback path: optional local Gemini API key
+      if (!analyzed && state.settings.geminiApiKey.trim()) {
+        analyzed = await callGeminiVisionFallback(framesCopy, note);
+      }
+
+      if (!analyzed || !Array.isArray(analyzed.items) || analyzed.items.length === 0) {
+        throw new Error("AI 未能辨識出足夠單字內容，請補拍更清晰的畫面或加上備註");
+      }
+
+      const created = addOrUpdateScenario({
+        id: "cam-" + Date.now(),
+        title: analyzed.title || (note ? "📷 " + note : "📷 場景拍攝學習包"),
+        subtitle:
+          analyzed.subtitle ||
+          "由相機拍攝 AI 分析生成（" + analyzed.items.length + " 題）",
+        category: analyzed.category || "場景拍攝",
+        icon: "📷",
+        source: "camera",
+        createdAt: formatNow(),
+        items: analyzed.items,
+        dialogues: Array.isArray(analyzed.dialogues) ? analyzed.dialogues : []
+      });
+
+      if (!created) {
+        throw new Error("字卡格式化失敗");
+      }
+
+      // Release all image buffers from RAM immediately after success
+      state.camera.frames = [];
+      $("cameraNoteInput").value = "";
+      closeCameraModal();
+
+      selectScenario(created.id);
+      switchTab("cards");
+      showToast("場景分析完成！已建立「" + created.title + "」並同步至雲端 🎉", "success");
+    } catch (err) {
+      showToast("場景分析失敗：" + err.message, "error");
+    } finally {
+      state.camera.isAnalyzing = false;
+      loadingOverlay.hidden = true;
+      updateCameraControlsUI();
+    }
   }
 
   // =========================================================================
@@ -2009,8 +2700,35 @@
     $("ytParseAiBtn").addEventListener("click", handleYoutubeAiParse);
     $("ytSavePackBtn").addEventListener("click", saveYoutubePack);
 
+    // Cloud Sync Badge
+    $("cloudSyncBadge").addEventListener("click", function () {
+      syncFromCloud(true);
+    });
+
+    // Camera Scene Capture Modal
+    $("openCameraBtn").addEventListener("click", openCameraModal);
+    $("closeCameraModalBtn").addEventListener("click", closeCameraModal);
+    $("camSwitchBtn").addEventListener("click", switchCameraFacing);
+    $("camModePhotoBtn").addEventListener("click", function () {
+      setCameraMode("photo");
+    });
+    $("camModeVideoBtn").addEventListener("click", function () {
+      setCameraMode("video");
+    });
+    $("cameraRetryBtn").addEventListener("click", startCameraStream);
+    $("cameraClearBtn").addEventListener("click", clearCameraFrames);
+    $("cameraCaptureBtn").addEventListener("click", function () {
+      if (state.camera.mode === "photo") {
+        captureCompressedFrame();
+      } else {
+        toggleVideoRecording();
+      }
+    });
+    $("cameraAnalyzeBtn").addEventListener("click", analyzeCapturedScene);
+
     // Settings Modal
     $("openSettingsBtn").addEventListener("click", function () {
+      $("gasUrlInput").value = getGasUrl();
       $("geminiApiKeyInput").value = state.settings.geminiApiKey;
       $("geminiModelSelect").value = state.settings.geminiModel;
       populateVoiceSelects();
@@ -2019,14 +2737,26 @@
     $("closeSettingsModalBtn").addEventListener("click", function () {
       closeModal("settingsModal");
     });
+    $("resetGasUrlBtn").addEventListener("click", function () {
+      $("gasUrlInput").value = DEFAULT_GAS_URL;
+      state.settings.gasUrl = DEFAULT_GAS_URL;
+      saveSettings();
+      showToast("已恢復預設 GAS 雲端網址", "success");
+    });
+    $("manualSyncNowBtn").addEventListener("click", function () {
+      state.settings.gasUrl = $("gasUrlInput").value.trim() || DEFAULT_GAS_URL;
+      saveSettings();
+      syncFromCloud(true);
+    });
     $("saveSettingsBtn").addEventListener("click", function () {
+      state.settings.gasUrl = $("gasUrlInput").value.trim() || DEFAULT_GAS_URL;
       state.settings.geminiApiKey = $("geminiApiKeyInput").value.trim();
       state.settings.geminiModel = $("geminiModelSelect").value;
       state.settings.enVoiceUri = $("enVoiceSelect").value;
       state.settings.zhVoiceUri = $("zhVoiceSelect").value;
       saveSettings();
       closeModal("settingsModal");
-      showToast("語音與 API 設定已儲存", "success");
+      showToast("語音、雲端同步與 API 設定已儲存", "success");
     });
     $("resetAllDataBtn").addEventListener("click", function () {
       if (!window.confirm("確定要清除所有自訂情境、收藏清單與設定，恢復為出廠預設狀態嗎？")) {
@@ -2043,11 +2773,15 @@
       showToast("已恢復為出廠預設資料", "success");
     });
 
-    // Close modals when clicking backdrop
+    // Close modals when clicking backdrop (camera modal must stop tracks!)
     document.querySelectorAll(".modal-backdrop").forEach(function (backdrop) {
       backdrop.addEventListener("click", function (ev) {
         if (ev.target === backdrop) {
-          backdrop.hidden = true;
+          if (backdrop.id === "cameraModal") {
+            closeCameraModal();
+          } else {
+            backdrop.hidden = true;
+          }
         }
       });
     });
@@ -2125,6 +2859,7 @@
     }
     bindEvents();
     renderAll();
+    syncFromCloud(false);
   }
 
   document.addEventListener("DOMContentLoaded", init);
