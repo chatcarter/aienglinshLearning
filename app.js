@@ -7,8 +7,143 @@
   "use strict";
 
   const APP_META = {
-    version: "第012版",
-    updatedAt: "2026/11/29 18:11"
+    version: "第013A版",
+    updatedAt: "2026/11/29 18:39"
+  };
+
+  const SPEAK_PRESET_TOPICS = {
+    ordering: {
+      label: "🍽️ 餐廳點餐",
+      openerEn: "Welcome! Here is our menu. What would you like to order today?",
+      openerZh: "歡迎光臨！這是我們的菜單。今天想點些什麼呢？",
+      tasks: [
+        {
+          en: "Ask for a menu or today's special",
+          zh: "詢問菜單或今日特餐",
+          keywords: ["menu", "special", "look", "see", "菜單", "推薦"],
+          hintEn: "Could I see the menu, please?",
+          hintZh: "請問我可以看一下菜單嗎？"
+        },
+        {
+          en: "Order a main dish or drink",
+          zh: "點一份主餐或飲料",
+          keywords: ["have", "want", "order", "get", "chicken", "coffee", "tea", "water", "juice", "點"],
+          hintEn: "I would like a chicken salad and iced tea.",
+          hintZh: "我想要一份雞肉沙拉和冰紅茶。"
+        },
+        {
+          en: "Ask for the bill politely",
+          zh: "禮貌請店員結帳",
+          keywords: ["bill", "check", "pay", "card", "cash", "how much", "結帳", "多少錢"],
+          hintEn: "Excuse me, could we have the bill, please?",
+          hintZh: "不好意思，請問可以幫我們結帳嗎？"
+        }
+      ],
+      hints: [
+        { en: "Could I have a cup of water, please?", zh: "請問可以給我一杯水嗎？" },
+        { en: "I'd like this one for here, thank you.", zh: "我要點這個在這裡吃，謝謝。" },
+        { en: "No ice, please.", zh: "請不要加冰塊。" }
+      ]
+    },
+    shopping: {
+      label: "🛍️ 購物結帳",
+      openerEn: "Hi there! Let me know if you are looking for anything special today.",
+      openerZh: "哈囉！今天想找什麼商品都可以告訴我喔。",
+      tasks: [
+        {
+          en: "Ask how much an item costs",
+          zh: "詢問商品的價錢",
+          keywords: ["how much", "price", "cost", "dollar", "多少錢", "價格"],
+          hintEn: "Excuse me, how much is this one?",
+          hintZh: "不好意思，請問這個多少錢？"
+        },
+        {
+          en: "Ask for another size or color",
+          zh: "詢問其他尺寸或顏色",
+          keywords: ["size", "color", "bigger", "smaller", "medium", "large", "blue", "red", "尺寸", "顏色"],
+          hintEn: "Do you have this in a larger size?",
+          hintZh: "請問這件有大一點的尺寸嗎？"
+        },
+        {
+          en: "Choose card or cash & ask for a bag",
+          zh: "選擇刷卡／付現並詢問提袋",
+          keywords: ["card", "cash", "pay", "bag", "receipt", "刷卡", "現金", "袋子"],
+          hintEn: "Can I pay by credit card? I also need a bag.",
+          hintZh: "請問可以刷卡嗎？另外我需要一個袋子。"
+        }
+      ],
+      hints: [
+        { en: "Can I try this on?", zh: "請問這個可以試穿嗎？" },
+        { en: "I'll take this one, please.", zh: "我就要買這個，謝謝。" },
+        { en: "Do you accept Apple Pay or credit cards?", zh: "請問有收信用卡或行動支付嗎？" }
+      ]
+    },
+    directions: {
+      label: "🗺️ 問路交通",
+      openerEn: "Sure! Where are you trying to get to right now?",
+      openerZh: "沒問題！請問你現在想要前往哪裡呢？",
+      tasks: [
+        {
+          en: "Ask how to get to the station or store",
+          zh: "禮貌詢問目的地怎麼走",
+          keywords: ["where", "get to", "way", "station", "exit", "bus", "mrt", "train", "怎麼走", "在哪"],
+          hintEn: "Excuse me, how do I get to the train station?",
+          hintZh: "不好意思，請問去火車站要怎麼走？"
+        },
+        {
+          en: "Ask how long it takes on foot",
+          zh: "詢問走路大概需要幾分鐘",
+          keywords: ["how long", "minutes", "far", "walk", "take", "多久", "幾分鐘"],
+          hintEn: "How long does it take to walk there?",
+          hintZh: "請問走路過去大概要多久？"
+        },
+        {
+          en: "Confirm direction & say thank you",
+          zh: "確認左轉／右轉並禮貌道謝",
+          keywords: ["turn", "left", "right", "straight", "thank", "thanks", "謝謝"],
+          hintEn: "Got it, turn left at the corner. Thank you so much!",
+          hintZh: "了解，在轉角左轉。太感謝你了！"
+        }
+      ],
+      hints: [
+        { en: "Is it near here?", zh: "請問在這附近嗎？" },
+        { en: "Should I go straight or turn right?", zh: "我該直走還是右轉呢？" },
+        { en: "Thank you for your help!", zh: "謝謝你的幫忙！" }
+      ]
+    },
+    parenting: {
+      label: "👨‍👩‍👧 親子日常",
+      openerEn: "Hey sweetie! What should we do together right now?",
+      openerZh: "寶貝！我們現在要一起做什麼好呢？",
+      tasks: [
+        {
+          en: "Ask your child what they want",
+          zh: "溫柔詢問孩子想吃或想玩什麼",
+          keywords: ["want", "like", "play", "eat", "snack", "water", "hungry", "想", "吃", "玩"],
+          hintEn: "Sweetie, are you hungry? What would you like to eat?",
+          hintZh: "寶貝，你餓了嗎？你想吃什麼呢？"
+        },
+        {
+          en: "Remind a daily habit gently",
+          zh: "引導日常好習慣（洗手／刷牙／收玩具）",
+          keywords: ["wash", "hands", "brush", "teeth", "clean", "toys", "bed", "sleep", "刷牙", "洗手"],
+          hintEn: "Time to wash your hands before we eat!",
+          hintZh: "吃飯前要先去洗手囉！"
+        },
+        {
+          en: "Praise your child warmly",
+          zh: "用溫暖的英文鼓勵稱讚孩子",
+          keywords: ["good", "great", "awesome", "proud", "job", "love", "nice", "好棒", "厲害"],
+          hintEn: "Great job! I am so proud of you.",
+          hintZh: "做得太棒了！我以你為榮。"
+        }
+      ],
+      hints: [
+        { en: "Let's put away the toys together.", zh: "我們一起把玩具收好吧。" },
+        { en: "Be careful! Hold my hand, please.", zh: "小心喔！請牽好我的手。" },
+        { en: "Time to get ready for bed!", zh: "該準備上床睡覺囉！" }
+      ]
+    }
   };
 
   const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
@@ -140,6 +275,18 @@
       loop: true,
       pauseMs: 1000,
       isGenerating: false
+    },
+
+    // v013A Speak AI Roleplay, Tasks, Hints, Rescue & Hands-Free Mode
+    speak: {
+      topicKey: "current", // "current" | "ordering" | "shopping" | "directions" | "parenting"
+      tasks: [],
+      hintsVisible: false,
+      hints: [],
+      handsFree: false,
+      handsFreeSilenceTimerId: null,
+      handsFreeAutoOpenTimerId: null,
+      handsFreeSubmittedThisTurn: false
     },
 
     // v009 Unified Console Sub-Mode & Native <audio loop> Lock-Screen Player
@@ -868,9 +1015,21 @@
     } catch (_) {}
   }
 
+  function clearHandsFreeTimers() {
+    if (state.speak.handsFreeSilenceTimerId) {
+      clearTimeout(state.speak.handsFreeSilenceTimerId);
+      state.speak.handsFreeSilenceTimerId = null;
+    }
+    if (state.speak.handsFreeAutoOpenTimerId) {
+      clearTimeout(state.speak.handsFreeAutoOpenTimerId);
+      state.speak.handsFreeAutoOpenTimerId = null;
+    }
+  }
+
   function stopAllAudioLoops(exceptOwner, options) {
     const pauseOthers = Boolean(options && options.pauseOthers);
     state.playToken += 1;
+    clearHandsFreeTimers();
     stopAllSpeech();
 
     if (exceptOwner !== "repeat") {
@@ -1353,6 +1512,7 @@
     if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
 
     renderScenarioBar();
+    initSpeakRoleplayForTopic(false);
     renderChatPromptChips();
     renderFlashcardSection();
     renderAltLoopUI();
@@ -1380,6 +1540,15 @@
       panel.classList.toggle("is-active", isMatch);
     });
 
+    if (tabName !== "chat") {
+      clearHandsFreeTimers();
+      if (state.isListening && state.recognition) {
+        try {
+          state.recognition.stop();
+        } catch (_) {}
+      }
+    }
+
     updateMiniPlayerBar();
   }
 
@@ -1405,17 +1574,25 @@
     const container = $("chatPromptChips");
     if (!container) return;
     container.innerHTML = "";
+    const topicKey = state.speak.topicKey || "current";
+    const preset = topicKey !== "current" ? SPEAK_PRESET_TOPICS[topicKey] : null;
     const scenario = getActiveScenario();
-    if (!scenario) return;
 
     const hints = [];
-    (scenario.dialogues || []).forEach(function (d) {
-      if (d.userPromptHint) hints.push(d.userPromptHint);
-    });
-    if (hints.length < 3 && scenario.items.length > 0) {
-      scenario.items.slice(0, 3).forEach(function (it) {
-        hints.push("怎麼用「" + it.word + "」造句對話？");
+    if (preset && Array.isArray(preset.hints)) {
+      preset.hints.forEach(function (h) {
+        if (h && h.en) hints.push(h.en);
       });
+    }
+    if (hints.length < 3 && scenario) {
+      (scenario.dialogues || []).forEach(function (d) {
+        if (d.userPromptHint) hints.push(d.userPromptHint);
+      });
+      if (hints.length < 3 && scenario.items.length > 0) {
+        scenario.items.slice(0, 3).forEach(function (it) {
+          hints.push("怎麼用「" + it.word + "」造句對話？");
+        });
+      }
     }
 
     hints.slice(0, 5).forEach(function (hintText) {
@@ -1469,13 +1646,598 @@
       });
     }
 
-    return {
+    const res = {
       replyEn: replyEn,
       replyZh: replyZh,
       exampleEn: exampleEn,
       exampleZh: exampleZh,
       vocab: vocab
     };
+    if (raw && raw.isZhRescue) {
+      res.isZhRescue = true;
+    }
+    if (raw && raw.gentleCorrection && raw.gentleCorrection.betterEn) {
+      res.gentleCorrection = {
+        betterEn: String(raw.gentleCorrection.betterEn).trim(),
+        reasonZh: String(raw.gentleCorrection.reasonZh || "這樣說更道地自然喔！").trim()
+      };
+    }
+    return res;
+  }
+
+  // =========================================================================
+  // v013A Speak AI Roleplay Engine (Topics, 3 Tasks, Hints, ZH Rescue, Corrections, Hands-Free)
+  // =========================================================================
+  function initSpeakRoleplayForTopic(announceOpener) {
+    const topicKey = state.speak.topicKey || "current";
+    const preset = topicKey !== "current" ? SPEAK_PRESET_TOPICS[topicKey] : null;
+    const scenario = getActiveScenario();
+
+    const presetsWrap = $("speakTopicPresets");
+    if (presetsWrap) {
+      presetsWrap.querySelectorAll("button[data-topic]").forEach(function (btn) {
+        const active = btn.dataset.topic === topicKey;
+        btn.className = "btn btn-sm speak-topic-btn " + (active ? "btn-cyan" : "btn-outline");
+      });
+    }
+
+    const badge = $("speakActiveTopicBadge");
+    if (badge) {
+      badge.textContent = preset
+        ? preset.label
+        : scenario
+        ? "目前情境：" + scenario.icon + " " + scenario.title
+        : "日常生活英文";
+    }
+
+    let tasks = [];
+    if (preset && Array.isArray(preset.tasks)) {
+      tasks = preset.tasks.map(function (t, i) {
+        return {
+          id: "t_" + topicKey + "_" + i,
+          en: t.en,
+          zh: t.zh,
+          keywords: Array.isArray(t.keywords) ? t.keywords.slice() : [],
+          hintEn: t.hintEn,
+          hintZh: t.hintZh,
+          done: false
+        };
+      });
+    } else if (scenario) {
+      const items = Array.isArray(scenario.items) ? scenario.items : [];
+      const it0 = items[0];
+      const it1 = items[1];
+      const it2 = items[2];
+      tasks = [
+        {
+          id: "t_cur_0",
+          en: it0 ? 'Use "' + it0.word + '" in a greeting or sentence' : "Greet and start the conversation naturally",
+          zh: it0 ? "試著開口說「" + it0.word + "」（" + it0.meaningZh + "）" : "用親切的英文打招呼開場",
+          keywords: it0 ? [it0.word.toLowerCase(), it0.meaningZh, "hello", "hi", "excuse me"] : ["hello", "hi"],
+          hintEn: (it0 && it0.exampleEn) || "Hi! Could you help me with something?",
+          hintZh: (it0 && it0.exampleZh) || "嗨！請問可以幫我一下嗎？",
+          done: false
+        },
+        {
+          id: "t_cur_1",
+          en: it1 ? 'Express or ask about "' + it1.word + '"' : "Respond with what you want or need",
+          zh: it1 ? "練習表達「" + it1.meaningZh + "」（" + it1.word + "）" : "回應對方的問題或說出需求",
+          keywords: it1 ? [it1.word.toLowerCase(), it1.meaningZh, "want", "like", "need", "please", "can"] : ["want", "like", "please"],
+          hintEn: (it1 && it1.exampleEn) || "Yes, please! I would like to try this one.",
+          hintZh: (it1 && it1.exampleZh) || "好的麻煩您！我想試試看這個。",
+          done: false
+        },
+        {
+          id: "t_cur_2",
+          en: it2 ? 'Wrap up using "' + it2.word + '" politely' : "Ask one follow-up question or say thank you",
+          zh: it2 ? "禮貌延伸互動：「" + it2.meaningZh + "」" : "多問一個細節或禮貌說謝謝",
+          keywords: it2 ? [it2.word.toLowerCase(), it2.meaningZh, "thank", "thanks", "how", "where", "what"] : ["thank", "thanks", "how"],
+          hintEn: (it2 && it2.exampleEn) || "Thank you so much! That is really helpful.",
+          hintZh: (it2 && it2.exampleZh) || "太謝謝你了！這真的很有幫助。",
+          done: false
+        }
+      ];
+    }
+
+    state.speak.tasks = tasks;
+    renderSpeakTasks();
+    renderChatPromptChips();
+    if (state.speak.hintsVisible) {
+      buildSpeakHints();
+    }
+
+    if (announceOpener) {
+      const openerEn = preset
+        ? preset.openerEn
+        : (scenario && scenario.dialogues && scenario.dialogues[0] && scenario.dialogues[0].replyEn) ||
+          "Hi! Let's practice \"" + (scenario ? scenario.title : "daily English") + "\" together. Go ahead!";
+      const openerZh = preset
+        ? preset.openerZh
+        : (scenario && scenario.dialogues && scenario.dialogues[0] && scenario.dialogues[0].replyZh) ||
+          "嗨！我們現在就來練習「" + (scenario ? scenario.title : "生活英文") + "」吧！";
+      const firstHint = tasks[0] ? tasks[0].hintEn : "Hello! How are you today?";
+      const firstHintZh = tasks[0] ? tasks[0].hintZh : "哈囉！你今天好嗎？";
+
+      state.chatHistory.push({
+        role: "ai",
+        timestamp: formatNow(),
+        structured: ensureStructuredResponse({
+          replyEn: openerEn,
+          replyZh: openerZh,
+          exampleEn: firstHint,
+          exampleZh: firstHintZh,
+          vocab:
+            scenario && scenario.items && scenario.items[0]
+              ? [
+                  {
+                    word: scenario.items[0].word,
+                    meaningZh: scenario.items[0].meaningZh,
+                    partOfSpeech: scenario.items[0].partOfSpeech
+                  }
+                ]
+              : [{ word: "roleplay", meaningZh: "角色扮演", partOfSpeech: "noun" }]
+        })
+      });
+      saveChatHistory();
+      renderChatMessages();
+      speakQuick(openerEn, "en-US");
+    }
+  }
+
+  function renderSpeakTasks() {
+    const listEl = $("speakTasksList");
+    const progEl = $("speakTasksProgress");
+    if (!listEl || !progEl) return;
+
+    const tasks = state.speak.tasks || [];
+    const doneCount = tasks.filter(function (t) {
+      return Boolean(t.done);
+    }).length;
+    progEl.textContent = "完成 " + doneCount + " / " + tasks.length;
+    progEl.className = "badge " + (doneCount === tasks.length && tasks.length > 0 ? "badge-cyan" : "badge-green");
+
+    listEl.innerHTML = "";
+    tasks.forEach(function (task) {
+      const btn = createEl("button", "speak-task-item" + (task.done ? " is-done" : ""));
+      btn.type = "button";
+      btn.title = "點擊帶入參考提示句：" + (task.hintEn || "");
+
+      btn.appendChild(createEl("span", "speak-task-icon", task.done ? "✅" : "⬜"));
+      const texts = createEl("div", "speak-task-texts");
+      texts.appendChild(createEl("div", "speak-task-en", task.en));
+      texts.appendChild(createEl("div", "speak-task-zh", task.zh));
+      btn.appendChild(texts);
+
+      btn.addEventListener("click", function () {
+        if (task.hintEn && $("chatInput")) {
+          $("chatInput").value = task.hintEn;
+          $("chatInput").focus();
+          showToast("已帶入任務參考句，可點擊發送或按麥克風跟著念一次！", "success");
+        }
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
+  function evaluateSpeakTasks(userText) {
+    const tasks = state.speak.tasks || [];
+    if (!tasks.length) return;
+
+    const lower = String(userText || "").toLowerCase();
+    const isEnglishTurn = /[a-zA-Z]{2,}/.test(lower);
+    let newlyCompleted = null;
+
+    // 1. Check keyword match on any unfinished task
+    for (let i = 0; i < tasks.length; i += 1) {
+      const t = tasks[i];
+      if (t.done) continue;
+      const hit = (t.keywords || []).some(function (kw) {
+        return kw && lower.includes(String(kw).toLowerCase());
+      });
+      if (hit) {
+        t.done = true;
+        newlyCompleted = t;
+        break;
+      }
+    }
+
+    // 2. If user spoke a meaningful English sentence (>= 3 words) without hitting exact keyword, credit the next open task
+    if (!newlyCompleted && isEnglishTurn && lower.split(/\s+/).filter(Boolean).length >= 3) {
+      const nextOpen = tasks.find(function (t) {
+        return !t.done;
+      });
+      if (nextOpen) {
+        nextOpen.done = true;
+        newlyCompleted = nextOpen;
+      }
+    }
+
+    if (newlyCompleted) {
+      renderSpeakTasks();
+      const doneCount = tasks.filter(function (t) {
+        return t.done;
+      }).length;
+      if (doneCount === tasks.length) {
+        showToast("🎉 太棒了！本情境 3 個對話小任務已全部達標 ✅", "success");
+      } else {
+        showToast("✅ 完成小任務 (" + doneCount + "/3)：" + newlyCompleted.zh, "success");
+      }
+    }
+  }
+
+  function detectChineseRescueIntent(userInput) {
+    const txt = String(userInput || "").trim();
+    if (!txt) return false;
+    const zhMatches = txt.match(/[\u4e00-\u9fff]/g) || [];
+    if (zhMatches.length === 0) return false;
+    if (/怎麼說|怎麼講|英文怎麼|如何表達|翻譯|卡詞|不知道怎麼回/.test(txt)) {
+      return true;
+    }
+    const enLetters = (txt.match(/[a-zA-Z]/g) || []).length;
+    return zhMatches.length >= enLetters;
+  }
+
+  function buildChineseRescueOffline(userInput) {
+    const cleanZh = String(userInput || "")
+      .replace(/這句|這句話|請問|用英文|英文|怎麼說|怎麼講|該怎麼回|幫我翻|[？?。！!]/g, "")
+      .trim() || userInput;
+    const scenario = getActiveScenario();
+
+    // Check active scenario items and preset hints first
+    if (scenario) {
+      const matchItem = (scenario.items || []).find(function (it) {
+        return (
+          cleanZh.includes(it.meaningZh) ||
+          it.meaningZh.includes(cleanZh) ||
+          (it.exampleZh && it.exampleZh.includes(cleanZh))
+        );
+      });
+      if (matchItem) {
+        return ensureStructuredResponse({
+          isZhRescue: true,
+          replyEn: matchItem.exampleEn || matchItem.word,
+          replyZh: "「" + cleanZh + "」最自然的英文說法是：「" + (matchItem.exampleEn || matchItem.word) + "」（" + matchItem.meaningZh + "）。",
+          exampleEn: "Let's practice saying it once, then keep going!",
+          exampleZh: "先跟著念一次這句英文，就能順暢接續對話囉！",
+          vocab: [{ word: matchItem.word, meaningZh: matchItem.meaningZh, partOfSpeech: matchItem.partOfSpeech }]
+        });
+      }
+    }
+
+    const phrasebook = [
+      { keys: ["多少錢", "價錢", "幾元", "貴"], en: "How much is this, please?", zh: "請問這個多少錢？", w: "How much", pos: "phrase" },
+      { keys: ["結帳", "買單", "付錢", "刷卡"], en: "Could we have the bill, please?", zh: "請問可以結帳嗎？", w: "have the bill", pos: "phrase" },
+      { keys: ["菜單", "點餐", "吃什麼", "推薦"], en: "Could I look at the menu, please?", zh: "請問我可以看一下菜單嗎？", w: "look at the menu", pos: "phrase" },
+      { keys: ["洗手間", "廁所", "在哪"], en: "Excuse me, where is the restroom?", zh: "不好意思，請問洗手間在哪裡？", w: "restroom", pos: "noun" },
+      { keys: ["怎麼走", "路線", "車站", "迷路"], en: "Excuse me, how do I get there?", zh: "不好意思，請問那裡怎麼走？", w: "get there", pos: "phrase" },
+      { keys: ["洗手", "擦手", "髒"], en: "Time to wash your hands!", zh: "該去洗手囉！", w: "wash your hands", pos: "phrase" },
+      { keys: ["刷牙", "睡覺", "晚安"], en: "Time to brush your teeth and go to bed.", zh: "該刷牙準備睡覺囉。", w: "brush your teeth", pos: "phrase" },
+      { keys: ["餓", "吃飯", "點心", "喝水"], en: "I am hungry. Could I have a snack?", zh: "我餓了，可以吃點心嗎？", w: "have a snack", pos: "phrase" },
+      { keys: ["等一下", "稍等", "慢一點"], en: "Just a moment, please. Could you say that again?", zh: "請稍等一下，可以再說一次嗎？", w: "Just a moment", pos: "phrase" },
+      { keys: ["謝謝", "感謝", "太好了"], en: "Thank you so much for your help!", zh: "非常感謝你的幫忙！", w: "for your help", pos: "phrase" }
+    ];
+
+    const hit = phrasebook.find(function (entry) {
+      return entry.keys.some(function (k) {
+        return cleanZh.includes(k);
+      });
+    });
+
+    if (hit) {
+      return ensureStructuredResponse({
+        isZhRescue: true,
+        replyEn: hit.en,
+        replyZh: "想表達「" + cleanZh + "」，可以這樣說：「" + hit.en + "」（" + hit.zh + "）。",
+        exampleEn: "Try repeating this line aloud to continue our roleplay!",
+        exampleZh: "跟著念一遍後，我們就繼續剛剛的對話喔！",
+        vocab: [{ word: hit.w, meaningZh: hit.zh, partOfSpeech: hit.pos }]
+      });
+    }
+
+    return ensureStructuredResponse({
+      isZhRescue: true,
+      replyEn: "Could you help me with this? I want to say \"" + cleanZh + "\".",
+      replyZh: "想表達「" + cleanZh + "」，你可以先用萬用溝通句：「Could you help me with this?」，或點上方「💡 幫我想一句」看上下文範例！",
+      exampleEn: "No worries! Take your time and repeat after me.",
+      exampleZh: "別擔心！慢慢來，先跟著念一次就能繼續接下去。",
+      vocab: [{ word: "Could you help me", meaningZh: "請問可以幫我嗎", partOfSpeech: "phrase" }]
+    });
+  }
+
+  function evaluateGentleCorrection(userText) {
+    const txt = String(userText || "").trim();
+    if (!txt || detectChineseRescueIntent(txt)) return null;
+
+    const rules = [
+      {
+        test: /\bi\s+want\s+(eat|drink|buy|go|see|order)\b/i,
+        build: function (m) {
+          const verb = m[1].toLowerCase();
+          const map = {
+            eat: "I would like to eat something.",
+            drink: "I would like something to drink.",
+            buy: "I would like to buy this, please.",
+            go: "I would like to go there.",
+            see: "Could I see it, please?",
+            order: "I would like to order, please."
+          };
+          return {
+            betterEn: map[verb] || "I would like to " + verb + " this, please.",
+            reasonZh: "想表達「想要做某事」時，用 I would like to ... 或 Could I ... 會比 I want + 動詞更禮貌自然！"
+          };
+        }
+      },
+      {
+        test: /\bvery\s+like\b/i,
+        build: function () {
+          return {
+            betterEn: txt.replace(/\bvery\s+like\b/gi, "really like"),
+            reasonZh: "英文中「非常喜歡」習慣說 really like，不把 very 直接放在 like 前面喔。"
+          };
+        }
+      },
+      {
+        test: /\bhow\s+much\s+money\b/i,
+        build: function () {
+          return {
+            betterEn: "Excuse me, how much is this?",
+            reasonZh: "問價格直接說 How much is this? 或 How much does it cost? 就非常道地囉！"
+          };
+        }
+      },
+      {
+        test: /^give\s+me\b/i,
+        build: function () {
+          const rest = txt.replace(/^give\s+me\s+/i, "").replace(/[.!?]+$/, "");
+          return {
+            betterEn: "Could I have " + (rest || "that") + ", please?",
+            reasonZh: "把 Give me ... 換成 Could I have ..., please? 語氣會親切禮貌很多！"
+          };
+        }
+      },
+      {
+        test: /\bi\s+no\s+(know|want|like|have)\b/i,
+        build: function (m) {
+          return {
+            betterEn: "I don't " + m[1].toLowerCase() + ".",
+            reasonZh: "現在簡單式的否定記得用 don't，比直接加 no 更標準自然。"
+          };
+        }
+      },
+      {
+        test: /^me\s+too\s+want\b/i,
+        build: function () {
+          return {
+            betterEn: "I would like one too, please.",
+            reasonZh: "想表達「我也要」時，說 I would like one too 或 Me too! 最自然。"
+          };
+        }
+      },
+      {
+        test: /\bi\s+very\s+(happy|tired|hungry|good|busy)\b/i,
+        build: function (m) {
+          return {
+            betterEn: "I am very " + m[1].toLowerCase() + ".",
+            reasonZh: "形容詞前面別忘了加上 be 動詞 am（I am very " + m[1].toLowerCase() + "）會更完整！"
+          };
+        }
+      }
+    ];
+
+    for (let i = 0; i < rules.length; i += 1) {
+      const m = txt.match(rules[i].test);
+      if (m) return rules[i].build(m);
+    }
+
+    // Gentle expansion for very short 1-word noun/fragment answers (excluding simple greetings)
+    const words = txt.replace(/[.!?]/g, "").trim().split(/\s+/).filter(Boolean);
+    if (words.length === 1 && !/^(hi|hello|hey|yes|no|ok|okay|thanks|bye|good|great|sure)$/i.test(words[0])) {
+      return {
+        betterEn: "I would like " + words[0] + ", please.",
+        reasonZh: "單字完全正確！加上整句開頭（如 I would like ... / Could I have ...），對話會更流暢自然。"
+      };
+    }
+
+    return null;
+  }
+
+  function buildSpeakHints() {
+    const listEl = $("speakHintList");
+    const drawer = $("speakHintDrawer");
+    if (!listEl || !drawer) return;
+
+    const hints = [];
+    const tasks = state.speak.tasks || [];
+    const nextTask = tasks.find(function (t) {
+      return !t.done;
+    }) || tasks[0];
+    if (nextTask && nextTask.hintEn) {
+      hints.push({
+        en: nextTask.hintEn,
+        zh: nextTask.hintZh || nextTask.zh
+      });
+    }
+
+    const topicKey = state.speak.topicKey || "current";
+    const preset = topicKey !== "current" ? SPEAK_PRESET_TOPICS[topicKey] : null;
+    if (preset && Array.isArray(preset.hints)) {
+      preset.hints.forEach(function (h) {
+        if (hints.length < 3 && h.en && !hints.some(function (x) { return x.en === h.en; })) {
+          hints.push(h);
+        }
+      });
+    }
+
+    const scenario = getActiveScenario();
+    if (scenario) {
+      (scenario.items || []).forEach(function (it) {
+        if (hints.length < 3 && it.exampleEn && !hints.some(function (x) { return x.en === it.exampleEn; })) {
+          hints.push({
+            en: it.exampleEn,
+            zh: it.exampleZh || it.meaningZh
+          });
+        }
+      });
+    }
+
+    if (hints.length < 2) {
+      hints.push({
+        en: "Could you say that a little more slowly, please?",
+        zh: "請問可以說慢一點嗎？"
+      });
+    }
+
+    const twoHints = hints.slice(0, 2);
+    state.speak.hints = twoHints;
+    state.speak.hintsVisible = true;
+    drawer.hidden = false;
+    listEl.innerHTML = "";
+
+    twoHints.forEach(function (h) {
+      const card = createEl("div", "speak-hint-card");
+      card.appendChild(createEl("div", "speak-hint-en", h.en));
+      card.appendChild(createEl("div", "speak-hint-zh", h.zh));
+
+      const acts = createEl("div", "speak-hint-actions");
+      const hearBtn = createEl("button", "btn btn-outline btn-sm", "🔊 聽發音");
+      hearBtn.type = "button";
+      hearBtn.addEventListener("click", function () {
+        speakQuick(h.en, "en-US");
+      });
+
+      const fillBtn = createEl("button", "btn btn-outline btn-sm", "📝 帶入練習");
+      fillBtn.type = "button";
+      fillBtn.addEventListener("click", function () {
+        if ($("chatInput")) {
+          $("chatInput").value = h.en;
+          $("chatInput").focus();
+        }
+      });
+
+      const sendNowBtn = createEl("button", "btn btn-cyan btn-sm", "🚀 直接送出");
+      sendNowBtn.type = "button";
+      sendNowBtn.addEventListener("click", function () {
+        if ($("chatInput")) {
+          $("chatInput").value = h.en;
+          drawer.hidden = true;
+          state.speak.hintsVisible = false;
+          handleChatSubmit();
+        }
+      });
+
+      acts.appendChild(hearBtn);
+      acts.appendChild(fillBtn);
+      acts.appendChild(sendNowBtn);
+      card.appendChild(acts);
+      listEl.appendChild(card);
+    });
+  }
+
+  function practiceSpeakPhraseOnce(targetEn, triggerBtn, onMatchedCallback) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      speakQuick(targetEn, "en-US");
+      showToast("此瀏覽器不支援語音辨識，已為您示範標準發音", "warn");
+      return;
+    }
+
+    stopAllAudioLoops("mic", { pauseOthers: true });
+    if (state.isListening && state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch (_) {}
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    const origText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "🎙️ 請跟著念...";
+    }
+    const resetBtn = function () {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = origText;
+      }
+    };
+
+    rec.onresult = function (ev) {
+      const spoken = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : "";
+      if (!spoken) return;
+      const targetWords = String(targetEn || "").toLowerCase().match(/[a-z0-9']+/g) || [];
+      const spokenWords = String(spoken || "").toLowerCase().match(/[a-z0-9']+/g) || [];
+      const hitCount = targetWords.filter(function (w) {
+        return spokenWords.includes(w);
+      }).length;
+      const ratio = targetWords.length > 0 ? hitCount / targetWords.length : 1;
+
+      if (ratio >= 0.5) {
+        showToast("🎉 太棒了！你念出了「" + spoken + "」", "success");
+        if (typeof onMatchedCallback === "function") onMatchedCallback(spoken);
+      } else {
+        showToast("聽到「" + spoken + "」，再靠近麥克風試一次看看！", "warn");
+      }
+    };
+    rec.onerror = function () {
+      resetBtn();
+      showToast("未偵測到清晰語音，請再試一次", "warn");
+    };
+    rec.onend = resetBtn;
+    try {
+      rec.start();
+    } catch (_) {
+      resetBtn();
+    }
+  }
+
+  function syncHandsFreeUI() {
+    const btn = $("speakHandsFreeBtn");
+    const banner = $("speakHandsFreeBanner");
+    const on = Boolean(state.speak.handsFree);
+    if (btn) {
+      btn.textContent = on ? "📞 免持通話模式：開" : "🎙️ 手動說話模式";
+      btn.className = "btn btn-sm speak-mode-toggle " + (on ? "btn-green is-handsfree" : "btn-outline");
+    }
+    if (banner) {
+      banner.hidden = !on;
+    }
+  }
+
+  function toggleHandsFreeMode(forceState) {
+    const next = typeof forceState === "boolean" ? forceState : !state.speak.handsFree;
+    state.speak.handsFree = next;
+    clearHandsFreeTimers();
+    syncHandsFreeUI();
+    if (next) {
+      showToast("📞 已開啟免持連續通話模式：AI 念完後會自動開麥，停頓約 1.5 秒自動送出", "success");
+    } else {
+      if (state.isListening && state.recognition) {
+        try {
+          state.recognition.stop();
+        } catch (_) {}
+      }
+      showToast("🎙️ 已切換為手動按麥克風說話模式", "warn");
+    }
+  }
+
+  function scheduleHandsFreeAutoListen() {
+    clearHandsFreeTimers();
+    if (!state.speak.handsFree || state.activeTab !== "chat" || !state.recognition) return;
+    if (state.isListening) return;
+
+    state.speak.handsFreeAutoOpenTimerId = setTimeout(function () {
+      if (!state.speak.handsFree || state.activeTab !== "chat" || state.isListening) return;
+      stopAllAudioLoops("mic", { pauseOthers: true });
+      state.speak.handsFreeSubmittedThisTurn = false;
+      state.recognition.interimResults = true;
+      state.recognition.lang = ($("speechLangSelect") && $("speechLangSelect").value) || "en-US";
+      try {
+        state.recognition.start();
+      } catch (_) {}
+    }, 450);
   }
 
   function buildOfflineDialogueReply(userInput) {
@@ -1630,10 +2392,19 @@
 
   async function generateDialogueReply(userInput) {
     const scenario = getActiveScenario();
-    const scenarioTitle = scenario ? scenario.title : "日常生活英文";
+    const topicKey = state.speak.topicKey || "current";
+    const preset = topicKey !== "current" ? SPEAK_PRESET_TOPICS[topicKey] : null;
+    const scenarioTitle = preset ? preset.label : scenario ? scenario.title : "日常生活英文";
+    const storySummary = scenario && scenario.storyBrief && scenario.storyBrief.summary ? scenario.storyBrief.summary : "";
+    const isZhRescue = detectChineseRescueIntent(userInput);
+
     const prompt = [
-      "You are an encouraging bilingual English coach for Traditional Chinese (Taiwan) learners.",
-      "Active scenario: " + scenarioTitle,
+      "You are an encouraging bilingual Speak-style English conversation partner for Traditional Chinese (Taiwan) learners.",
+      "Active topic/scenario: " + scenarioTitle,
+      storySummary ? ("Story context: " + storySummary) : "",
+      isZhRescue
+        ? "The user spoke/asked in Traditional Chinese because they forgot how to say it in English. Give the most natural spoken English sentence in replyEn, explain concisely in replyZh, and invite them to repeat it once to continue the conversation."
+        : "Keep the conversation flowing naturally in 1-2 short spoken English sentences. If the learner's phrasing is slightly awkward, include gentleCorrection { betterEn, reasonZh } without scolding.",
       "User message: " + userInput,
       "Return ONLY valid JSON matching this exact structure:",
       "{",
@@ -1641,18 +2412,19 @@
       '  "replyZh": "Traditional Chinese translation of replyEn",',
       '  "exampleEn": "one practical extended English example sentence",',
       '  "exampleZh": "Traditional Chinese translation of exampleEn",',
-      '  "vocab": [',
-      '    {"word": "key word or phrase", "meaningZh": "中文意思", "partOfSpeech": "noun/verb/phrase"}',
-      "  ]",
+      '  "vocab": [{"word": "key word or phrase", "meaningZh": "中文意思", "partOfSpeech": "noun/verb/phrase"}],',
+      '  "gentleCorrection": null',
       "}"
-    ].join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
 
-    // 1. Prefer GAS Cloud AI Relay (v004 action: 'chat', zero client-side API key required)
+    // 1. Prefer GAS Cloud AI Relay (zero client-side API key required)
     if (getGasUrl()) {
       try {
         const gasRes = await gasPost({
           action: "chat",
-          message: userInput,
+          message: isZhRescue ? "[中文卡詞請問英文怎麼說] " + userInput : userInput,
           scenario: scenario ? window.ScenarioLibrary.toGasScenario(scenario) : null
         });
         const relayParsed =
@@ -1662,6 +2434,7 @@
           relayParsed &&
           (relayParsed.replyEn || relayParsed.enReply || relayParsed.replyZh || relayParsed.zhReply)
         ) {
+          if (isZhRescue) relayParsed.isZhRescue = true;
           return ensureStructuredResponse(relayParsed);
         }
       } catch (_) {
@@ -1674,13 +2447,17 @@
     if (apiKey) {
       try {
         const parsed = await callGeminiJson(prompt);
+        if (isZhRescue) parsed.isZhRescue = true;
         return ensureStructuredResponse(parsed);
       } catch (err) {
         showToast("Gemini 連線失敗，已自動切換為離線情境引擎 (" + err.message + ")", "warn");
       }
     }
 
-    // 3. Offline built-in smart scenario engine
+    // 3. Offline built-in smart scenario / Chinese rescue engine
+    if (isZhRescue) {
+      return buildChineseRescueOffline(userInput);
+    }
     return buildOfflineDialogueReply(userInput);
   }
 
@@ -1746,6 +2523,47 @@
         roleRow.appendChild(createEl("span", "", "👤 你的提問 · " + (msg.timestamp || "")));
         bubble.appendChild(roleRow);
         bubble.appendChild(createEl("div", "", msg.text));
+
+        if (msg.correction && msg.correction.betterEn) {
+          const corrWrap = createEl("div", "speak-correction-wrap");
+          const corrToggle = createEl("button", "speak-correction-toggle", "✨ 更自然說法");
+          corrToggle.type = "button";
+
+          const detail = createEl("div", "speak-correction-detail");
+          detail.hidden = true;
+          detail.appendChild(
+            createEl("div", "speak-correction-reason", msg.correction.reasonZh || "這樣說會更道地自然喔！")
+          );
+          detail.appendChild(createEl("div", "speak-correction-better", "💬 " + msg.correction.betterEn));
+
+          const acts = createEl("div", "speak-correction-actions");
+          const listenBtn = createEl("button", "btn btn-outline btn-sm", "🔊 聽示範");
+          listenBtn.type = "button";
+          listenBtn.addEventListener("click", function () {
+            speakQuick(msg.correction.betterEn, "en-US");
+          });
+
+          const retryBtn = createEl("button", "btn btn-amber btn-sm", "🎤 立即重念一遍");
+          retryBtn.type = "button";
+          retryBtn.addEventListener("click", function () {
+            practiceSpeakPhraseOnce(msg.correction.betterEn, retryBtn, function () {
+              corrToggle.textContent = "✨ 已練習更自然說法 ✅";
+            });
+          });
+
+          acts.appendChild(listenBtn);
+          acts.appendChild(retryBtn);
+          detail.appendChild(acts);
+
+          corrToggle.addEventListener("click", function () {
+            detail.hidden = !detail.hidden;
+          });
+
+          corrWrap.appendChild(corrToggle);
+          corrWrap.appendChild(detail);
+          bubble.appendChild(corrWrap);
+        }
+
         feed.appendChild(bubble);
         return;
       }
@@ -1754,7 +2572,12 @@
       const bubble = createEl("div", "chat-bubble chat-bubble-ai");
 
       const header = createEl("div", "chat-role-label");
-      header.appendChild(createEl("span", "", "🤖 AI 雙語導師（標準四段式結構）· " + (msg.timestamp || "")));
+      const titleGroup = createEl("span", "");
+      titleGroup.textContent = "🤖 AI 雙語導師 · " + (msg.timestamp || "");
+      header.appendChild(titleGroup);
+      if (data.isZhRescue) {
+        header.appendChild(createEl("span", "speak-rescue-badge", "🇹🇼 ➔ 🇺🇸 中文卡詞救命"));
+      }
       const speakAllBtn = createEl("button", "mini-icon-btn", "🔊 連播英中回覆");
       speakAllBtn.type = "button";
       speakAllBtn.addEventListener("click", function () {
@@ -1780,6 +2603,30 @@
       enHead.appendChild(speakEnBtn);
       enBlock.appendChild(enHead);
       enBlock.appendChild(createEl("div", "resp-en-text", data.replyEn));
+      if (data.isZhRescue) {
+        const rescueActs = createEl("div", "speak-rescue-actions");
+        const repeatRescueBtn = createEl("button", "btn btn-cyan btn-sm", "🎤 跟讀一遍接續對話");
+        repeatRescueBtn.type = "button";
+        repeatRescueBtn.addEventListener("click", function () {
+          practiceSpeakPhraseOnce(data.replyEn, repeatRescueBtn, function () {
+            if ($("chatInput")) {
+              $("chatInput").value = data.replyEn;
+              handleChatSubmit();
+            }
+          });
+        });
+        const useRescueBtn = createEl("button", "btn btn-outline btn-sm", "📝 直接帶入繼續");
+        useRescueBtn.type = "button";
+        useRescueBtn.addEventListener("click", function () {
+          if ($("chatInput")) {
+            $("chatInput").value = data.replyEn;
+            $("chatInput").focus();
+          }
+        });
+        rescueActs.appendChild(repeatRescueBtn);
+        rescueActs.appendChild(useRescueBtn);
+        enBlock.appendChild(rescueActs);
+      }
       wrapper.appendChild(enBlock);
 
       // 2. 中文翻譯
@@ -1848,6 +2695,7 @@
 
   async function handleChatSubmit(event) {
     if (event) event.preventDefault();
+    clearHandsFreeTimers();
     const inputEl = $("chatInput");
     const sendBtn = $("sendChatBtn");
     const text = inputEl.value.trim();
@@ -1856,24 +2704,38 @@
     inputEl.value = "";
     sendBtn.disabled = true;
 
-    state.chatHistory.push({
+    const userMsg = {
       role: "user",
       timestamp: formatNow(),
       text: text
-    });
+    };
+    const localCorrection = evaluateGentleCorrection(text);
+    if (localCorrection) {
+      userMsg.correction = localCorrection;
+    }
+
+    state.chatHistory.push(userMsg);
     renderChatMessages();
 
     const structured = await generateDialogueReply(text);
+    if (structured && structured.gentleCorrection && !userMsg.correction) {
+      userMsg.correction = structured.gentleCorrection;
+    }
     state.chatHistory.push({
       role: "ai",
       timestamp: formatNow(),
       structured: structured
     });
     saveChatHistory();
+    evaluateSpeakTasks(text);
     renderChatMessages();
 
     sendBtn.disabled = false;
-    speakQuick(structured.replyEn, "en-US");
+    stopAllAudioLoops("quick", { pauseOthers: true });
+    await speakText(structured.replyEn, "en-US");
+    if (state.speak.handsFree && state.activeTab === "chat") {
+      scheduleHandsFreeAutoListen();
+    }
   }
 
   function setupSpeechRecognition() {
@@ -1895,38 +2757,81 @@
 
     recognition.onstart = function () {
       state.isListening = true;
+      state.speak.handsFreeSubmittedThisTurn = false;
       micBtn.classList.add("is-listening");
-      $("micLabel").textContent = "聆聽中...";
+      $("micLabel").textContent = state.speak.handsFree ? "免持聆聽中..." : "聆聽中...";
     };
 
     recognition.onend = function () {
       state.isListening = false;
       micBtn.classList.remove("is-listening");
       $("micLabel").textContent = "語音輸入";
+      if (
+        state.speak.handsFree &&
+        !state.speak.handsFreeSubmittedThisTurn &&
+        $("chatInput") &&
+        $("chatInput").value.trim()
+      ) {
+        state.speak.handsFreeSubmittedThisTurn = true;
+        handleChatSubmit();
+      }
     };
 
     recognition.onerror = function (ev) {
       state.isListening = false;
+      clearHandsFreeTimers();
       micBtn.classList.remove("is-listening");
       $("micLabel").textContent = "語音輸入";
+      if (state.speak.handsFree && ev && ev.error === "no-speech") {
+        // Stay gentle in hands-free mode on silence without annoying error
+        return;
+      }
       showToast("語音辨識未成功：" + (ev.error || "請重試"), "warn");
     };
 
     recognition.onresult = function (ev) {
-      const transcript =
-        ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : "";
-      if (transcript) {
-        $("chatInput").value = transcript;
-        handleChatSubmit();
+      let combined = "";
+      for (let i = 0; i < ev.results.length; i += 1) {
+        if (ev.results[i] && ev.results[i][0]) {
+          combined += ev.results[i][0].transcript;
+        }
+      }
+      const transcript = combined.trim();
+      if (!transcript) return;
+
+      $("chatInput").value = transcript;
+
+      if (state.speak.handsFree) {
+        if (state.speak.handsFreeSilenceTimerId) {
+          clearTimeout(state.speak.handsFreeSilenceTimerId);
+        }
+        // Auto-submit after ~1.5s pause in hands-free mode
+        state.speak.handsFreeSilenceTimerId = setTimeout(function () {
+          state.speak.handsFreeSilenceTimerId = null;
+          if (!state.speak.handsFreeSubmittedThisTurn && $("chatInput").value.trim()) {
+            state.speak.handsFreeSubmittedThisTurn = true;
+            try {
+              if (state.isListening) recognition.stop();
+            } catch (_) {}
+            handleChatSubmit();
+          }
+        }, 1500);
+      } else {
+        const last = ev.results[ev.results.length - 1];
+        if (last && last.isFinal) {
+          handleChatSubmit();
+        }
       }
     };
 
     micBtn.addEventListener("click", function () {
       if (state.isListening) {
+        clearHandsFreeTimers();
         recognition.stop();
         return;
       }
       stopAllAudioLoops("mic", { pauseOthers: true });
+      recognition.interimResults = Boolean(state.speak.handsFree);
       recognition.lang = $("speechLangSelect").value || "en-US";
       try {
         recognition.start();
@@ -5960,14 +6865,45 @@
       deleteActiveCustomScenario();
     });
 
-    // Chat
+    // Chat & v013A Speak AI Roleplay Events
     $("chatForm").addEventListener("submit", handleChatSubmit);
     $("clearChatBtn").addEventListener("click", function () {
+      clearHandsFreeTimers();
       state.chatHistory = [];
       saveChatHistory();
+      initSpeakRoleplayForTopic(false);
       renderChatMessages();
-      showToast("已重置對話紀錄", "success");
+      showToast("已重置對話紀錄與小任務進度", "success");
     });
+    if ($("speakTopicPresets")) {
+      $("speakTopicPresets").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("button[data-topic]");
+        if (!btn) return;
+        state.speak.topicKey = btn.dataset.topic || "current";
+        initSpeakRoleplayForTopic(true);
+      });
+    }
+    if ($("speakHintBtn")) {
+      $("speakHintBtn").addEventListener("click", function () {
+        if (state.speak.hintsVisible && $("speakHintDrawer") && !$("speakHintDrawer").hidden) {
+          $("speakHintDrawer").hidden = true;
+          state.speak.hintsVisible = false;
+        } else {
+          buildSpeakHints();
+        }
+      });
+    }
+    if ($("closeSpeakHintBtn")) {
+      $("closeSpeakHintBtn").addEventListener("click", function () {
+        if ($("speakHintDrawer")) $("speakHintDrawer").hidden = true;
+        state.speak.hintsVisible = false;
+      });
+    }
+    if ($("speakHandsFreeBtn")) {
+      $("speakHandsFreeBtn").addEventListener("click", function () {
+        toggleHandsFreeMode();
+      });
+    }
     setupSpeechRecognition();
 
     // Flashcards
@@ -6538,6 +7474,8 @@
       $("zhRateValue").textContent = zr.toFixed(2) + "x";
     }
     renderScenarioBar();
+    initSpeakRoleplayForTopic(false);
+    syncHandsFreeUI();
     renderChatPromptChips();
     renderChatMessages();
     renderFlashcardSection();
@@ -6624,8 +7562,8 @@
         });
         if (resp && resp.ok) {
           const htmlText = await resp.text();
-          const fullMatch = htmlText.match(/(第\d{3}版)\s+(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2})/);
-          const verOnlyMatch = htmlText.match(/(第\d{3}版)/);
+          const fullMatch = htmlText.match(/(第\d{3}[A-Za-z]?版)\s+(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2})/);
+          const verOnlyMatch = htmlText.match(/(第\d{3}[A-Za-z]?版)/);
           if (fullMatch) {
             remoteVersion = fullMatch[1];
             remoteUpdatedAt = fullMatch[2];

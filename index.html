@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第012版";
+      var ver = params.get("ver") || "第013A版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -126,6 +126,30 @@
             </div>
           </div>
 
+          <!-- Speak AI Topic Presets & Active Scenario Context (v013A) -->
+          <div class="speak-topics-bar" id="speakTopicsBar">
+            <div class="speak-topics-head">
+              <span class="chips-label">🎯 對話主題：</span>
+              <span class="badge badge-cyan" id="speakActiveTopicBadge">沿用目前情境</span>
+            </div>
+            <div class="speak-topic-presets" id="speakTopicPresets" role="group" aria-label="生活主題快捷切換">
+              <button type="button" class="btn btn-sm btn-cyan speak-topic-btn" data-topic="current">📌 沿用目前情境</button>
+              <button type="button" class="btn btn-sm btn-outline speak-topic-btn" data-topic="ordering">🍽️ 餐廳點餐</button>
+              <button type="button" class="btn btn-sm btn-outline speak-topic-btn" data-topic="shopping">🛍️ 購物結帳</button>
+              <button type="button" class="btn btn-sm btn-outline speak-topic-btn" data-topic="directions">🗺️ 問路交通</button>
+              <button type="button" class="btn btn-sm btn-outline speak-topic-btn" data-topic="parenting">👨‍👩‍👧 親子日常</button>
+            </div>
+          </div>
+
+          <!-- Roleplay 3 Mini-Tasks Checklist (v013A) -->
+          <div class="speak-tasks-card" id="speakTasksCard">
+            <div class="speak-tasks-head">
+              <strong>✅ 角色扮演小任務</strong>
+              <span class="badge badge-green" id="speakTasksProgress">完成 0 / 3</span>
+            </div>
+            <div class="speak-tasks-list" id="speakTasksList"></div>
+          </div>
+
           <!-- Quick Starter Chips -->
           <div class="prompt-chips-wrap">
             <span class="chips-label">情境推薦提問：</span>
@@ -134,6 +158,21 @@
 
           <!-- Messages Feed -->
           <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+
+          <!-- One-Tap Rescue Hints Drawer (v013A, normal flow, never overlaps) -->
+          <div class="speak-hint-drawer" id="speakHintDrawer" hidden>
+            <div class="speak-hint-head">
+              <strong>💡 救命提示句（點擊發音跟讀或直接帶入發送）</strong>
+              <button type="button" class="btn btn-outline btn-sm" id="closeSpeakHintBtn">✕ 收起</button>
+            </div>
+            <div class="speak-hint-list" id="speakHintList"></div>
+          </div>
+
+          <!-- Hands-Free Call Status Banner (v013A) -->
+          <div class="speak-handsfree-banner" id="speakHandsFreeBanner" hidden>
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="speakHandsFreeStatusText">📞 免持連續通話已開啟：AI 念完後自動開麥，停頓約 1.5 秒自動送出</span>
+          </div>
 
           <!-- Input Composer -->
           <form class="chat-composer" id="chatForm">
@@ -147,6 +186,12 @@
                 <span id="micIcon">🎤</span>
                 <span id="micLabel">語音輸入</span>
               </button>
+              <button type="button" class="btn btn-outline btn-sm speak-mode-toggle" id="speakHandsFreeBtn" title="切換手動按麥克風／免持連續通話模式">
+                🎙️ 手動說話模式
+              </button>
+              <button type="button" class="btn btn-amber btn-sm" id="speakHintBtn" title="不知道怎麼回？按一下給我 2 句好用範例">
+                💡 幫我想一句
+              </button>
             </div>
             <div class="composer-input-row">
               <label class="sr-only" for="chatInput">輸入英文或中文問題</label>
@@ -154,7 +199,7 @@
                 type="text"
                 id="chatInput"
                 class="text-input"
-                placeholder="輸入英文對話、中文句子或單字提問（例如：該刷牙睡覺了怎麼說？）"
+                placeholder="輸入英文、或直接說中文問「這句英文怎麼說？」"
                 autocomplete="off"
               />
               <button type="submit" class="btn btn-cyan" id="sendChatBtn">發送 ➔</button>
@@ -1134,7 +1179,7 @@
     </div>
   </div>
 
-  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v012) -->
+  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v013A) -->
   <button
     type="button"
     class="version-watermark"
@@ -1142,7 +1187,7 @@
     title="點擊執行深層強制更新（清除快取並重新載入最新版）"
     aria-label="系統版本資訊，點擊執行深層強制更新"
   >
-    第012版 2026/11/29 18:11
+    第013A版 2026/11/29 18:39
   </button>
 
   <!-- Toast Notification Container -->
@@ -1151,7 +1196,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第012版";
+      var ver = params.get("ver") || "第013A版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
