@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第009版",
-    updatedAt: "2026/11/29 17:30"
+    version: "第010版",
+    updatedAt: "2026/11/29 17:38"
   };
 
   const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
@@ -5872,11 +5872,12 @@
       } catch (_) {}
     }
 
-    // Remove cache-busting _v parameter cleanly from address bar when supported
+    // Remove cache-busting _v and ver parameters cleanly from address bar when supported
     try {
       const curUrl = new URL(window.location.href);
-      if (curUrl.searchParams.has("_v")) {
+      if (curUrl.searchParams.has("_v") || curUrl.searchParams.has("ver")) {
         curUrl.searchParams.delete("_v");
+        curUrl.searchParams.delete("ver");
         window.history.replaceState(null, "", curUrl.toString());
       }
     } catch (_) {}
@@ -5889,7 +5890,7 @@
       record.prevVersion === APP_META.version && record.prevUpdatedAt === APP_META.updatedAt;
     if (isSameVersion) {
       showToast(
-        "已是最新版本（" + APP_META.version + "），或雲端建置中，稍後可再點一次",
+        "目前已是最新版本（" + APP_META.version + "），或雲端建置中，稍後可再點一次",
         "success"
       );
     } else {
@@ -5910,10 +5911,33 @@
       watermark.classList.add("is-updating");
       watermark.textContent = "🔄 正在清除快取並檢查新版本...";
     }
-    showToast("🔄 正在清除快取並檢查新版本...", "warn");
+    showToast("🔄 正在向伺服器比對版本並清除快取...", "warn");
 
     try {
-      // 1. Clear all Cache Storage entries on this origin (preserving localStorage data!)
+      // 1. Fetch remote index.html directly bypassing HTTP cache to check latest version & timestamp
+      let remoteVersion = "";
+      let remoteUpdatedAt = "";
+      let remoteChecked = false;
+      try {
+        const resp = await fetch("./index.html?nocache=" + Date.now(), {
+          cache: "no-store"
+        });
+        if (resp && resp.ok) {
+          const htmlText = await resp.text();
+          const fullMatch = htmlText.match(/(第\d{3}版)\s+(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2})/);
+          const verOnlyMatch = htmlText.match(/(第\d{3}版)/);
+          if (fullMatch) {
+            remoteVersion = fullMatch[1];
+            remoteUpdatedAt = fullMatch[2];
+            remoteChecked = true;
+          } else if (verOnlyMatch) {
+            remoteVersion = verOnlyMatch[1];
+            remoteChecked = true;
+          }
+        }
+      } catch (_) {}
+
+      // 2. Clear all Cache Storage entries on this origin (preserving localStorage data!)
       if ("caches" in window && window.caches && typeof window.caches.keys === "function") {
         try {
           const cacheKeys = await window.caches.keys();
@@ -5925,7 +5949,7 @@
         } catch (_) {}
       }
 
-      // 2. Unregister / refresh Service Workers if present
+      // 3. Unregister / refresh Service Workers if present
       if (
         "serviceWorker" in navigator &&
         navigator.serviceWorker &&
@@ -5941,10 +5965,23 @@
         } catch (_) {}
       }
 
-      // 3. Persist pre-reload version marker so post-reload check can inform the user
+      const targetVer = remoteVersion || APP_META.version;
+      const remoteSame =
+        remoteChecked &&
+        remoteVersion === APP_META.version &&
+        (!remoteUpdatedAt || remoteUpdatedAt === APP_META.updatedAt);
+
+      if (remoteChecked && !remoteSame) {
+        showToast("🆕 偵測到新版本 " + remoteVersion + "，正強制載入中...", "success");
+      } else if (remoteSame) {
+        showToast("目前已是最新版本（" + APP_META.version + "），或雲端建置中，正重新整理資源...", "warn");
+      }
+
+      // 4. Persist pre-reload version marker so post-reload check can inform the user
       const checkPayload = JSON.stringify({
         prevVersion: APP_META.version,
         prevUpdatedAt: APP_META.updatedAt,
+        remoteVersion: remoteVersion,
         at: Date.now()
       });
       try {
@@ -5954,12 +5991,13 @@
         if (window.localStorage) window.localStorage.setItem(FORCE_UPDATE_CHECK_KEY, checkPayload);
       } catch (_) {}
 
-      // 4. Force reload bypassing browser cache with timestamp query parameter
+      // 5. Force reload bypassing browser cache with timestamp & version query parameters
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.set("_v", String(Date.now()));
+      nextUrl.searchParams.set("ver", targetVer);
       setTimeout(function () {
         window.location.replace(nextUrl.toString());
-      }, 150);
+      }, 180);
     } catch (err) {
       state.isForceUpdating = false;
       if (watermark) {
@@ -6088,5 +6126,9 @@
     syncFromCloud(false);
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
 })();
