@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第015B版",
-    updatedAt: "2026/11/29 20:03"
+    version: "第015C版",
+    updatedAt: "2026/11/29 20:19"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -1670,6 +1670,7 @@
     renderScenarioBar();
     initSpeakRoleplayForTopic(false);
     renderChatPromptChips();
+    renderChatMessages();
     renderFlashcardSection();
     initPatternDrillForActiveScenario();
     renderWeaknessPanels();
@@ -1678,6 +1679,10 @@
     if (state.player.status === "idle") {
       state.player.currentIndex = 0;
       rebuildPlayerQueue();
+    }
+    // v015C：點擊上方學習情境膠囊時，若目前停留在「YouTube 匯入」分頁則自動切回「雙語字卡練習」
+    if (state.activeTab === "youtube") {
+      switchTab("cards");
     }
   }
 
@@ -4910,6 +4915,7 @@
 
   function renderFlashcardSection() {
     updateFavBadge();
+    updateCardMissingZhBar();
 
     const allBtn = $("filterAllCardsBtn");
     const favBtn = $("filterFavCardsBtn");
@@ -5497,6 +5503,17 @@
     }
   }
 
+  function isPromotionalTranscriptLine(line) {
+    const t = String(line || "").trim();
+    if (!t) return false;
+    if (/generated\s+by\s+https?:\/\/(?:www\.)?youtube-transcript\.ai/i.test(t)) return true;
+    if (/^generated\s+by\b.*youtube-transcript\.ai/i.test(t)) return true;
+    if (/^interactive\s+version\s*\(/i.test(t)) return true;
+    if (/youtube-transcript\.ai/i.test(t) && /(?:generated\s+by|interactive\s+version|ask\s+the\s+video)/i.test(t)) return true;
+    if (/^https?:\/\/(?:www\.)?youtube-transcript\.ai\S*$/i.test(t)) return true;
+    return false;
+  }
+
   function cleanFetchedYoutubeCaptions(rawText) {
     const rawLines = String(rawText || "")
       .replace(/\r\n/g, "\n")
@@ -5510,10 +5527,11 @@
       // 過濾 SRT 序號與時間區段
       if (/^\d+$/.test(line)) continue;
       if (/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(line)) continue;
-      // 過濾 youtube-transcript.ai 常見標題標頭與分隔線
+      // 過濾 youtube-transcript.ai 常見標題標頭、分隔線與宣傳結尾
       if (/^#{1,6}\s+/.test(line)) continue;
       if (/^(?:Title|Video Title|URL|Video URL|Channel|Language|Transcript|Duration)\s*[:：]/i.test(line)) continue;
       if (/^[-_=]{3,}$/.test(line)) continue;
+      if (isPromotionalTranscriptLine(line)) continue;
 
       // 過濾行首或行內 [0:05] / [00:05] / [01:02:03] / 00:05 時間戳記
       line = line
@@ -5523,7 +5541,7 @@
         .replace(/\s+/g, " ")
         .trim();
 
-      if (!line || /^\d+$/.test(line)) continue;
+      if (!line || /^\d+$/.test(line) || isPromotionalTranscriptLine(line)) continue;
       cleanedLines.push(line);
     }
 
@@ -5841,10 +5859,11 @@
         return line.trim();
       })
       .filter(function (line) {
-        // Skip empty lines, pure SRT sequence numbers, and pure SRT timestamp spans
+        // Skip empty lines, pure SRT sequence numbers, SRT timestamp spans, and promo footers
         if (!line) return false;
         if (/^\d+$/.test(line)) return false;
         if (/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(line)) return false;
+        if (isPromotionalTranscriptLine(line)) return false;
         return true;
       })
       .map(function (line) {
@@ -5929,21 +5948,300 @@
     return items.slice(0, 60);
   }
 
+  function isPlaceholderChinese(zhText) {
+    const t = String(zhText || "").trim();
+    if (!t) return true;
+    if (!hasChineseChars(t)) return true;
+    if (
+      /^[（(]?(?:影片原句跟讀|可點擊編輯或搭配字幕學習|影片重點句型|來自教學影片|請補上中文翻譯|英文原句|待補中文)[)）]?$/.test(
+        t
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function itemNeedsChineseTranslation(item) {
+    if (!item) return false;
+    const enSource = String(item.word || item.exampleEn || "").trim();
+    if (!enSource || !/[A-Za-z]/.test(enSource)) return false;
+    if (isPlaceholderChinese(item.meaningZh)) return true;
+    if (item.exampleEn && isPlaceholderChinese(item.exampleZh)) return true;
+    return false;
+  }
+
+  async function translateBatchViaGemini(batchEntries) {
+    const lines = batchEntries.map(function (entry, i) {
+      const w = String(entry.item.word || "").trim();
+      const ex = String(entry.item.exampleEn || "").trim();
+      if (ex && ex !== w) {
+        return i + ". WORD: " + w + " || EXAMPLE: " + ex;
+      }
+      return i + ". SENTENCE: " + w;
+    });
+
+    const prompt = [
+      "你是台灣母語英文老師。請將以下英文單字或句子翻譯成自然道地的「繁體中文（台灣用語）」。",
+      "嚴格只回傳純 JSON，格式如下：",
+      '{"translations":[{"idx":0,"meaningZh":"繁體中文意思或整句翻譯","exampleZh":"例句繁體中文翻譯"}]}',
+      "規則：",
+      "1. idx 必須與輸入編號完全對應，不可遺漏。",
+      "2. 若輸入為整句（SENTENCE），meaningZh 與 exampleZh 皆填該句道地繁體中文翻譯。",
+      "3. 嚴禁輸出任何解釋文字或 Markdown 標記。",
+      "",
+      lines.join("\n")
+    ].join("\n");
+
+    let parsed = null;
+    let proxyErr = null;
+
+    // 1. 優先透過 GAS geminiProxy 安全中繼
+    if (getGasUrl()) {
+      try {
+        const gasRes = await gasPost(
+          {
+            action: "geminiProxy",
+            prompt: prompt,
+            expectJson: true
+          },
+          45000
+        );
+        parsed = (gasRes && gasRes.json) || extractJsonFromRelay(gasRes);
+      } catch (err) {
+        proxyErr = err;
+      }
+    }
+
+    // 2. 若本機有設定 Gemini API Key，於 GAS 未部署 geminiProxy 或離線時自動備援
+    if ((!parsed || !Array.isArray(parsed.translations)) && state.settings.geminiApiKey.trim()) {
+      try {
+        parsed = await callGeminiJson(prompt);
+      } catch (localErr) {
+        if (!proxyErr) proxyErr = localErr;
+      }
+    }
+
+    if (!parsed || !Array.isArray(parsed.translations)) {
+      if (proxyErr && /Unknown POST action:\s*geminiProxy/i.test(String(proxyErr.message || ""))) {
+        throw new Error(
+          "雲端 GAS 尚未部署 v012（缺少 geminiProxy 路由），請重新部署最新 GAS.txt，或於「⚙️ 設定」填入個人 Gemini API Key"
+        );
+      }
+      throw proxyErr || new Error("AI 翻譯未回傳有效格式");
+    }
+
+    return parsed.translations;
+  }
+
+  async function batchTranslateItems(items, options) {
+    const opts = options || {};
+    const batchSize = opts.batchSize || 15;
+    const targets = [];
+    for (let i = 0; i < items.length; i += 1) {
+      if (itemNeedsChineseTranslation(items[i])) {
+        targets.push({ origIndex: i, item: items[i] });
+      }
+    }
+    if (targets.length === 0) {
+      return { translatedCount: 0, totalTargets: 0 };
+    }
+
+    let translatedCount = 0;
+    for (let start = 0; start < targets.length; start += batchSize) {
+      const slice = targets.slice(start, start + batchSize);
+      if (typeof opts.onProgress === "function") {
+        opts.onProgress(Math.min(start + slice.length, targets.length), targets.length);
+      }
+      const results = await translateBatchViaGemini(slice);
+      results.forEach(function (tr, arrIdx) {
+        const idx = typeof tr.idx === "number" ? tr.idx : arrIdx;
+        const target = slice[idx];
+        if (!target) return;
+        const mZh = String(tr.meaningZh || tr.zh || "").trim();
+        const eZh = String(tr.exampleZh || mZh || "").trim();
+        if (mZh && hasChineseChars(mZh)) {
+          target.item.meaningZh = mZh;
+          target.item.exampleZh = eZh || mZh;
+          translatedCount += 1;
+        }
+      });
+      if (typeof opts.onBatchDone === "function") {
+        opts.onBatchDone(translatedCount, targets.length);
+      }
+    }
+
+    return { translatedCount: translatedCount, totalTargets: targets.length };
+  }
+
+  function updateCardMissingZhBar() {
+    const bar = $("cardTranslateMissingBar");
+    const label = $("cardMissingZhLabel");
+    const btn = $("cardTranslateMissingBtn");
+    if (!bar || !label || !btn) return;
+    const scenario = getActiveScenario();
+    if (!scenario || !Array.isArray(scenario.items)) {
+      bar.hidden = true;
+      return;
+    }
+    const missingCount = scenario.items.filter(itemNeedsChineseTranslation).length;
+    if (missingCount === 0) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    label.textContent = "偵測到本情境有 " + missingCount + " 張純英文字卡尚未補齊中文翻譯";
+    if (!btn.disabled) {
+      btn.textContent = "🇹🇼 一鍵補齊本包中文翻譯 (" + missingCount + ")";
+    }
+  }
+
+  async function translateActiveScenarioMissingChinese() {
+    const scenario = getActiveScenario();
+    if (!scenario || !Array.isArray(scenario.items)) return;
+    const missingCount = scenario.items.filter(itemNeedsChineseTranslation).length;
+    if (missingCount === 0) {
+      showToast("本情境所有字卡皆已有中文翻譯！", "success");
+      updateCardMissingZhBar();
+      return;
+    }
+    if (!getGasUrl() && !state.settings.geminiApiKey.trim()) {
+      showToast("請先確認 GAS 雲端網址或於「⚙️ 設定」填入 Gemini API Key", "warn");
+      return;
+    }
+
+    const btn = $("cardTranslateMissingBtn");
+    const origText = btn ? btn.textContent : "🇹🇼 一鍵補齊本包中文翻譯";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ 補齊翻譯中 (0 / " + missingCount + ")...";
+    }
+
+    try {
+      const res = await batchTranslateItems(scenario.items, {
+        batchSize: 15,
+        onProgress: function (done, total) {
+          if (btn) btn.textContent = "⏳ 補齊翻譯中 (" + done + " / " + total + ")...";
+        },
+        onBatchDone: function () {
+          renderFlashcardSection();
+        }
+      });
+
+      if (res.translatedCount > 0) {
+        if (scenario.source === "builtin") {
+          const overrides = safeJsonParse(localStorage.getItem(STORAGE_KEYS.BUILTIN_OVERRIDES), {});
+          overrides[scenario.id] = Object.assign({}, overrides[scenario.id] || {}, {
+            items: scenario.items
+          });
+          localStorage.setItem(STORAGE_KEYS.BUILTIN_OVERRIDES, JSON.stringify(overrides));
+          saveScenarioToCloud(scenario);
+        } else {
+          addOrUpdateScenario(scenario);
+        }
+        renderFlashcardSection();
+        renderAltLoopUI();
+        rebuildPlayerQueue();
+        showToast("🇹🇼 已自動補齊 " + res.translatedCount + " 張字卡中文翻譯並同步儲存！", "success");
+      } else {
+        showToast("未能取得新的中文翻譯，請稍後再試", "warn");
+      }
+    } catch (err) {
+      showToast("補齊翻譯失敗：" + (err && err.message ? err.message : "請稍後重試"), "warn");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+      updateCardMissingZhBar();
+    }
+  }
+
+  async function translateYoutubeParsedItems(options) {
+    const opts = options || {};
+    if (!Array.isArray(state.ytParsedItems) || state.ytParsedItems.length === 0) return;
+    const missingCount = state.ytParsedItems.filter(itemNeedsChineseTranslation).length;
+    if (missingCount === 0) {
+      if (!opts.auto) showToast("預覽中的所有字卡皆已包含中文翻譯！", "success");
+      return;
+    }
+    if (!getGasUrl() && !state.settings.geminiApiKey.trim()) {
+      if (!opts.auto) {
+        showToast("請先確認 GAS 雲端網址或於「⚙️ 設定」填入 Gemini API Key", "warn");
+      }
+      return;
+    }
+
+    const btn = $("ytTranslateMissingBtn");
+    if (btn) {
+      btn.hidden = false;
+      btn.disabled = true;
+      btn.textContent = "⏳ 自動補齊中文翻譯中 (0 / " + missingCount + ")...";
+    }
+    setYtCcStatus("🔄 偵測到 " + missingCount + " 句純英文字卡，正分段批次補齊繁體中文翻譯...", "loading");
+
+    try {
+      const res = await batchTranslateItems(state.ytParsedItems, {
+        batchSize: 15,
+        onProgress: function (done, total) {
+          if (btn) btn.textContent = "⏳ 補齊中文翻譯中 (" + done + " / " + total + ")...";
+          setYtCcStatus("🔄 正在分段補齊繁體中文翻譯（" + done + " / " + total + " 句）...", "loading");
+        },
+        onBatchDone: function () {
+          renderYoutubeParsedPreview(state.ytParsedItems);
+        }
+      });
+
+      renderYoutubeParsedPreview(state.ytParsedItems);
+      if (res.translatedCount > 0) {
+        const okMsg = "✅ 已自動補齊 " + res.translatedCount + " 句道地繁體中文翻譯！確認後請點「💾 打包存入情境庫」。";
+        setYtCcStatus(okMsg, "success");
+        showToast("🇹🇼 已補齊 " + res.translatedCount + " 句繁體中文翻譯！", "success");
+      }
+    } catch (err) {
+      const errMsg = "⚠️ 自動補齊中文翻譯未完成：" + (err && err.message ? err.message : "請稍後重試");
+      setYtCcStatus(errMsg, "warn");
+      if (!opts.auto) {
+        showToast(errMsg, "warn");
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+      }
+      renderYoutubeParsedPreview(state.ytParsedItems);
+    }
+  }
+
   function renderYoutubeParsedPreview(items) {
     state.ytParsedItems = items;
     const box = $("ytParsedResults");
     const list = $("ytParsedList");
     const saveBtn = $("ytSavePackBtn");
+    const transBtn = $("ytTranslateMissingBtn");
 
     if (!items || items.length === 0) {
       box.hidden = true;
       saveBtn.disabled = true;
+      if (transBtn) transBtn.hidden = true;
       return;
     }
 
     box.hidden = false;
     saveBtn.disabled = false;
     $("ytParsedCount").textContent = String(items.length);
+
+    const missingCount = items.filter(itemNeedsChineseTranslation).length;
+    if (transBtn) {
+      if (missingCount > 0) {
+        transBtn.hidden = false;
+        if (!transBtn.disabled) {
+          transBtn.textContent = "🇹🇼 一鍵補齊全部中文翻譯 (" + missingCount + ")";
+        }
+      } else {
+        transBtn.hidden = true;
+      }
+    }
+
     list.innerHTML = "";
 
     items.forEach(function (it, idx) {
@@ -5970,7 +6268,13 @@
       return;
     }
     renderYoutubeParsedPreview(items);
-    showToast("離線解析完成！共萃取 " + items.length + " 張字卡", "success");
+    const missingCount = items.filter(itemNeedsChineseTranslation).length;
+    if (missingCount > 0 && (getGasUrl() || state.settings.geminiApiKey.trim())) {
+      showToast("離線解析完成（" + items.length + " 張字卡），正自動補齊中文翻譯...", "success");
+      translateYoutubeParsedItems({ auto: true });
+    } else {
+      showToast("離線解析完成！共萃取 " + items.length + " 張字卡", "success");
+    }
   }
 
   async function handleYoutubeAiParse() {
@@ -9750,6 +10054,14 @@
     if ($("ytOpenTranscriptAiBtn")) {
       $("ytOpenTranscriptAiBtn").addEventListener("click", openTranscriptAiWebsite);
     }
+    if ($("ytTranslateMissingBtn")) {
+      $("ytTranslateMissingBtn").addEventListener("click", function () {
+        translateYoutubeParsedItems({ auto: false });
+      });
+    }
+    if ($("cardTranslateMissingBtn")) {
+      $("cardTranslateMissingBtn").addEventListener("click", translateActiveScenarioMissingChinese);
+    }
     if ($("saveYtTranscriptAiKeyBtn")) {
       $("saveYtTranscriptAiKeyBtn").addEventListener("click", function () {
         const keyVal = $("ytTranscriptAiKeyInput") ? $("ytTranscriptAiKeyInput").value.trim() : "";
@@ -9765,8 +10077,13 @@
     if ($("ytTranscriptInput")) {
       $("ytTranscriptInput").addEventListener("paste", function (ev) {
         const pasted = (ev.clipboardData && ev.clipboardData.getData("text")) || "";
-        // 偵測來自 youtube-transcript.ai 的 [0:05] / [00:05] 時間軸格式（不含 | 管線自訂格式時自動清理）
-        if (pasted && !pasted.includes("|") && /\[\d{1,2}:\d{2}(?::\d{2})?\]/.test(pasted)) {
+        // 偵測來自 youtube-transcript.ai 的 [0:05] 時間軸或宣傳結尾（不含 | 管線自訂格式時自動清理）
+        if (
+          pasted &&
+          !pasted.includes("|") &&
+          (/\[\d{1,2}:\d{2}(?::\d{2})?\]/.test(pasted) ||
+            /generated\s+by\s+https?:\/\/(?:www\.)?youtube-transcript\.ai|interactive\s+version\s*\(/i.test(pasted))
+        ) {
           ev.preventDefault();
           const cleaned = cleanFetchedYoutubeCaptions(pasted);
           const inputEl = $("ytTranscriptInput");

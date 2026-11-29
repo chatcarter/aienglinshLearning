@@ -3240,6 +3240,8 @@ input[type="range"] {
   #ytFetchCcBtn,
   #ytOpenTranscriptAiBtn,
   #saveYtTranscriptAiKeyBtn,
+  #ytTranslateMissingBtn,
+  #cardTranslateMissingBtn,
   #chatSummaryBtn {
     min-height: 38px;
   }
@@ -3822,6 +3824,48 @@ input[type="range"] {
 .yt-transcript-ai-row .text-input {
   flex: 1 1 200px;
   min-width: 0;
+}
+
+.missing-zh-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 159, 67, 0.12);
+  border: 1px solid rgba(255, 159, 67, 0.45);
+}
+
+.missing-zh-text {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #ffd7aa;
+}
+
+.yt-parsed-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yt-parsed-header-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.yt-parsed-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* Toast Notifications */

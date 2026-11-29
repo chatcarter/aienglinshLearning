@@ -1,5 +1,5 @@
 /**
- * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v011 完整版)
+ * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v012 完整版)
  * 功能：
  * 1. 跨設備同步 Google Sheets（Scenarios / Cards / Dialogs 三表整合 + storyBriefJson 第7欄）
  * 2. 看圖先分析情境故事（analyzeSceneStory）與依確認故事生成 10/20/30/50 組字卡（analyzeScene）
@@ -8,6 +8,7 @@
  * 5. 20 句 A/B 情境對話生成（含完整深度解析 + 25~35字極簡語音重點 shortTip）
  * 6. 鎖屏背景播放器批次語音合成（ttsBatch -> Base64 音訊片段）
  * 7. YouTube 公開 CC 字幕軌多來源與多語系備援抓取（fetchYoutubeCaptions v011，零 AI 額外消耗，含清楚錯誤原因回傳）與字幕解析匯入
+ * 8. 安全文字翻譯／通用 Gemini 中繼（geminiProxy v012，支援純英文字幕批次補齊繁體中文翻譯）
  */
 
 const SHEET_SCENARIOS = 'Scenarios';
@@ -22,8 +23,8 @@ function doGet(e) {
     if (action === 'ping') {
       return jsonResponse_({
         ok: true,
-        version: 'v011',
-        message: 'GAS backend online v011',
+        version: 'v012',
+        message: 'GAS backend online v012',
         hasKey: Boolean(getGeminiKey_())
       });
     }
@@ -122,6 +123,21 @@ function doPost(e) {
     if (action === 'fetchYoutubeCaptions') {
       const ccRes = fetchYoutubeCaptions_(body.videoId || '', body.url || '');
       return jsonResponse_(ccRes);
+    }
+    if (action === 'geminiProxy') {
+      const prompt = String(body.prompt || '').trim();
+      if (!prompt) {
+        return jsonResponse_({ ok: false, error: 'Missing prompt for geminiProxy' });
+      }
+      const expectJson = body.expectJson !== false;
+      const rawText = callGeminiApi_([{ text: prompt }], expectJson);
+      let parsedJson = null;
+      if (expectJson) {
+        try {
+          parsedJson = extractJson_(rawText);
+        } catch (e) {}
+      }
+      return jsonResponse_({ ok: true, text: rawText, json: parsedJson });
     }
 
     return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
