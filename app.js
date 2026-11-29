@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第011版",
-    updatedAt: "2026/11/29 17:58"
+    version: "第012版",
+    updatedAt: "2026/11/29 18:11"
   };
 
   const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
@@ -929,32 +929,133 @@
     containerEl.innerHTML = "";
     if (!content) return [];
 
-    const parts = content.match(/\S+|\s+/g) || [content];
+    // Match English/alphanumeric word cores separately from pure punctuation & whitespace
+    const wordCoreRegex = /([A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*)|([^A-Za-z0-9]+)/g;
     const tokens = [];
-    let charCursor = 0;
+    let match;
 
-    parts.forEach(function (part) {
-      const start = charCursor;
-      const end = charCursor + part.length;
-      charCursor = end;
-      if (/^\s+$/.test(part)) {
-        containerEl.appendChild(document.createTextNode(part));
-      } else {
+    while ((match = wordCoreRegex.exec(content)) !== null) {
+      const wordCore = match[1];
+      const nonWord = match[2];
+      const start = match.index;
+      const end = start + match[0].length;
+
+      if (wordCore) {
         const span = document.createElement("span");
         span.className = "tts-word-token";
         span.dataset.wordIdx = String(tokens.length);
-        span.textContent = part;
+        span.textContent = wordCore;
         containerEl.appendChild(span);
         tokens.push({
           index: tokens.length,
-          text: part,
+          text: wordCore,
           start: start,
           end: end,
           el: span
         });
+      } else if (nonWord) {
+        containerEl.appendChild(document.createTextNode(nonWord));
       }
-    });
+    }
     return tokens;
+  }
+
+  function tokenizeChineseSegments(containerEl, text) {
+    if (!containerEl) return [];
+    const content = String(text || "");
+    containerEl.innerHTML = "";
+    containerEl._zhSegments = [];
+    if (!content) return [];
+
+    // Split by Chinese/English punctuation so punctuation itself is never highlighted
+    const punctRegex = /([，、；：。！？～…,.!?;:「」『』（）()—\/／\s]+)/g;
+    const parts = content.split(punctRegex);
+    const segments = [];
+    let charCursor = 0;
+
+    parts.forEach(function (part) {
+      if (!part) return;
+      const isPunct = /^[，、；：。！？～…,.!?;:「」『』（）()—\/／\s]+$/.test(part);
+      if (isPunct) {
+        containerEl.appendChild(document.createTextNode(part));
+        charCursor += part.length;
+        return;
+      }
+
+      // Sub-divide long punctuation-free Chinese clauses into natural 4-5 char semantic phrases
+      const subChunks = [];
+      if (part.length > 6) {
+        const numChunks = Math.ceil(part.length / 5);
+        const baseLen = Math.ceil(part.length / numChunks);
+        for (let i = 0; i < part.length; i += baseLen) {
+          subChunks.push(part.slice(i, i + baseLen));
+        }
+      } else {
+        subChunks.push(part);
+      }
+
+      subChunks.forEach(function (chunk) {
+        const start = charCursor;
+        const end = start + chunk.length;
+        charCursor = end;
+        const span = document.createElement("span");
+        span.className = "tts-zh-segment";
+        span.dataset.segIdx = String(segments.length);
+        span.textContent = chunk;
+        containerEl.appendChild(span);
+        segments.push({
+          index: segments.length,
+          text: chunk,
+          start: start,
+          end: end,
+          el: span
+        });
+      });
+    });
+
+    containerEl._zhSegments = segments;
+    return segments;
+  }
+
+  function getChineseSegmentsFromContainer(containerEl) {
+    if (!containerEl) return [];
+    if (Array.isArray(containerEl._zhSegments) && containerEl._zhSegments.length > 0) {
+      return containerEl._zhSegments;
+    }
+    return tokenizeChineseSegments(containerEl, containerEl.textContent || "");
+  }
+
+  function setZhSegmentActiveIdx(segments, activeIdx, markAllSpoken) {
+    if (!Array.isArray(segments) || segments.length === 0) return;
+    segments.forEach(function (seg, idx) {
+      if (!seg.el) return;
+      if (markAllSpoken) {
+        seg.el.classList.remove("is-active");
+        seg.el.classList.add("is-spoken");
+        return;
+      }
+      seg.el.classList.toggle("is-active", idx === activeIdx);
+      seg.el.classList.toggle("is-spoken", idx < activeIdx);
+    });
+  }
+
+  function buildChineseSegmentSchedule(segments, rate) {
+    if (!segments.length) return { totalMs: 0, marks: [] };
+    const safeRate = Math.max(0.65, Math.min(1.6, Number(rate) || 1.1));
+    const weights = segments.map(function (s) {
+      return Math.max(1.5, s.text.length);
+    });
+    const sumW = weights.reduce(function (acc, w) {
+      return acc + w;
+    }, 0);
+    const totalMs = Math.max(420, (sumW * 215) / safeRate);
+    let accMs = 0;
+    const marks = weights.map(function (w) {
+      const startMs = accMs;
+      accMs += (w / sumW) * totalMs;
+      return startMs;
+    });
+    return { totalMs: totalMs, marks: marks };
   }
 
   function setKaraokeActiveIdx(tokens, activeIdx, markAllSpoken) {
@@ -1016,11 +1117,24 @@
       const karaokeTokens = opts.karaokeTarget
         ? tokenizeKaraokeContainer(opts.karaokeTarget, content)
         : null;
+      const zhSyncSegments = opts.zhSyncTarget
+        ? getChineseSegmentsFromContainer(opts.zhSyncTarget)
+        : null;
+      const zhKaraokeSegments = opts.zhKaraokeTarget
+        ? tokenizeChineseSegments(opts.zhKaraokeTarget, content)
+        : null;
       const highlightEl = opts.highlightEl || null;
       const highlightClass = opts.highlightClass || "is-zh-active";
       if (highlightEl) {
         highlightEl.classList.add(highlightClass);
       }
+
+      const syncZhByEnIdx = function (enIdx) {
+        if (!zhSyncSegments || !zhSyncSegments.length || !karaokeTokens || !karaokeTokens.length) return;
+        const ratio = (enIdx + 0.5) / karaokeTokens.length;
+        const zhIdx = Math.min(zhSyncSegments.length - 1, Math.floor(ratio * zhSyncSegments.length));
+        setZhSegmentActiveIdx(zhSyncSegments, zhIdx, false);
+      };
 
       try {
         const utterance = new SpeechSynthesisUtterance(content);
@@ -1053,6 +1167,12 @@
           if (karaokeTokens && karaokeTokens.length > 0) {
             setKaraokeActiveIdx(karaokeTokens, karaokeTokens.length, true);
           }
+          if (zhSyncSegments && zhSyncSegments.length > 0) {
+            setZhSegmentActiveIdx(zhSyncSegments, zhSyncSegments.length, true);
+          }
+          if (zhKaraokeSegments && zhKaraokeSegments.length > 0) {
+            setZhSegmentActiveIdx(zhKaraokeSegments, zhKaraokeSegments.length, true);
+          }
           if (highlightEl) {
             highlightEl.classList.remove(highlightClass);
           }
@@ -1065,6 +1185,7 @@
 
         if (karaokeTokens && karaokeTokens.length > 0) {
           setKaraokeActiveIdx(karaokeTokens, 0, false);
+          syncZhByEnIdx(0);
           const schedule = buildKaraokeSchedule(karaokeTokens, utterance.rate);
 
           utterance.onboundary = function (ev) {
@@ -1081,6 +1202,7 @@
               }
             }
             setKaraokeActiveIdx(karaokeTokens, matchedIdx, false);
+            syncZhByEnIdx(matchedIdx);
           };
 
           // Proportional fallback for mobile WebViews/Safari that omit onboundary
@@ -1099,6 +1221,42 @@
               }
             }
             setKaraokeActiveIdx(karaokeTokens, idx, false);
+            syncZhByEnIdx(idx);
+          }, 45);
+        } else if (zhKaraokeSegments && zhKaraokeSegments.length > 0) {
+          setZhSegmentActiveIdx(zhKaraokeSegments, 0, false);
+          const zhSchedule = buildChineseSegmentSchedule(zhKaraokeSegments, utterance.rate);
+
+          utterance.onboundary = function (ev) {
+            if (settled) return;
+            boundaryFired = true;
+            const ci = typeof ev.charIndex === "number" ? ev.charIndex : 0;
+            let matchedIdx = 0;
+            for (let i = 0; i < zhKaraokeSegments.length; i += 1) {
+              if (ci >= zhKaraokeSegments[i].start) {
+                matchedIdx = i;
+              } else {
+                break;
+              }
+            }
+            setZhSegmentActiveIdx(zhKaraokeSegments, matchedIdx, false);
+          };
+
+          karaokeTimer = setInterval(function () {
+            if (settled || boundaryFired) return;
+            try {
+              if (window.speechSynthesis.paused) return;
+            } catch (_) {}
+            const elapsed = Date.now() - startTimeMs;
+            let idx = 0;
+            for (let i = 0; i < zhSchedule.marks.length; i += 1) {
+              if (elapsed >= zhSchedule.marks[i]) {
+                idx = i;
+              } else {
+                break;
+              }
+            }
+            setZhSegmentActiveIdx(zhKaraokeSegments, idx, false);
           }, 45);
         }
 
@@ -2329,7 +2487,8 @@
       $("followPhaseBadge").textContent = "1. 英文單字";
     }
     await speakText(item.word, "en-US", {
-      karaokeTarget: state.consoleMode === "carousel" ? $("followWordTokens") : null
+      karaokeTarget: state.consoleMode === "carousel" ? $("followWordTokens") : null,
+      zhSyncTarget: state.consoleMode === "carousel" ? $("followWordZh") : null
     });
     if (!isStillActive()) return;
 
@@ -2347,7 +2506,8 @@
       $("followPhaseBadge").textContent = "3. 英文複誦";
     }
     await speakText(item.word, "en-US", {
-      karaokeTarget: state.consoleMode === "carousel" ? $("followWordTokens") : null
+      karaokeTarget: state.consoleMode === "carousel" ? $("followWordTokens") : null,
+      zhSyncTarget: state.consoleMode === "carousel" ? $("followWordZh") : null
     });
     if (!isStillActive()) return;
     if (!(await delayWithSession(450, session))) return;
@@ -2358,6 +2518,7 @@
       $("followPhaseBadge").textContent = "4. 中文意思";
     }
     await speakText(item.meaningZh, "zh-TW", {
+      zhKaraokeTarget: state.consoleMode === "carousel" ? $("followWordZh") : null,
       highlightEl: state.consoleMode === "carousel" ? $("followWordZh") : null,
       highlightClass: "is-zh-active"
     });
@@ -2370,7 +2531,8 @@
       $("followPhaseBadge").textContent = "5. 英文例句";
     }
     await speakText(item.exampleEn, "en-US", {
-      karaokeTarget: state.consoleMode === "carousel" ? $("followEnText") : null
+      karaokeTarget: state.consoleMode === "carousel" ? $("followEnText") : null,
+      zhSyncTarget: state.consoleMode === "carousel" ? $("followZhText") : null
     });
     if (!isStillActive()) return;
     if (!(await delayWithSession(450, session))) return;
@@ -2381,6 +2543,7 @@
       $("followPhaseBadge").textContent = "6. 例句翻譯";
     }
     await speakText(item.exampleZh, "zh-TW", {
+      zhKaraokeTarget: state.consoleMode === "carousel" ? $("followZhText") : null,
       highlightEl: state.consoleMode === "carousel" ? $("followZhBlock") : null,
       highlightClass: "is-zh-active"
     });
@@ -4252,7 +4415,7 @@
         tokenizeKaraokeContainer(enEl, opts.line.en || "");
       }
       if (zhEl) {
-        zhEl.textContent = opts.line.zh || "";
+        tokenizeChineseSegments(zhEl, opts.line.zh || "");
       }
       const tipStr = opts.shortTip || opts.line.shortTip || "";
       if (tipBlock && tipText) {
@@ -4269,13 +4432,13 @@
         $("followPhonetic").textContent = opts.item.phonetic || "";
       }
       if ($("followWordZh")) {
-        $("followWordZh").textContent = opts.item.meaningZh || "";
+        tokenizeChineseSegments($("followWordZh"), opts.item.meaningZh || "");
       }
       if (enEl) {
         tokenizeKaraokeContainer(enEl, opts.item.exampleEn || opts.item.word || "");
       }
       if (zhEl) {
-        zhEl.textContent = opts.item.exampleZh || opts.item.meaningZh || "";
+        tokenizeChineseSegments(zhEl, opts.item.exampleZh || opts.item.meaningZh || "");
       }
       const noteStr = opts.item.note || "";
       if (tipBlock && tipText) {
@@ -4385,6 +4548,37 @@
     }
   }
 
+  function syncFollowSpeedUI() {
+    const group = $("followFsSpeedGroup");
+    if (!group) return;
+    const curRate = Number(state.settings.enRate || state.settings.speechRate || 1.0);
+    group.querySelectorAll("button[data-speed]").forEach(function (btn) {
+      const target = Number(btn.dataset.speed);
+      const isMatch = Math.abs(target - curRate) < 0.04;
+      btn.className = "btn btn-sm " + (isMatch ? "btn-cyan" : "btn-outline");
+    });
+  }
+
+  function applyFollowSpeed(speed) {
+    const rate = Math.max(0.7, Math.min(1.3, Number(speed) || 1.0));
+    const zhRate = Math.min(1.5, Math.max(0.8, Number((rate * 1.08).toFixed(2))));
+
+    state.settings.enRate = rate;
+    state.settings.speechRate = rate;
+    state.settings.zhRate = zhRate;
+
+    if ($("enRateRange")) $("enRateRange").value = String(rate);
+    if ($("enRateValue")) $("enRateValue").textContent = rate.toFixed(2) + "x";
+    if ($("speechRateRange")) $("speechRateRange").value = String(rate);
+    if ($("speechRateValue")) $("speechRateValue").textContent = rate.toFixed(2) + "x";
+    if ($("zhRateRange")) $("zhRateRange").value = String(zhRate);
+    if ($("zhRateValue")) $("zhRateValue").textContent = zhRate.toFixed(2) + "x";
+
+    saveSettings();
+    syncFollowSpeedUI();
+    showToast("⚡ 已套用跟讀倍速：" + rate.toFixed(2).replace(/0$/, "") + "x", "success");
+  }
+
   function toggleFollowFullscreen(forceState) {
     const box = $("liveFollowBox");
     const btn = $("followFullscreenBtn");
@@ -4411,6 +4605,7 @@
       } catch (_) {}
     }
     syncFollowTransportUI();
+    syncFollowSpeedUI();
   }
 
   function buildAltLoopQueue() {
@@ -4529,13 +4724,15 @@
         text: item.word,
         lang: "en-US",
         times: state.altLoop.wordRepeat,
-        karaokeId: "followWordTokens"
+        karaokeId: "followWordTokens",
+        zhSyncId: "followWordZh"
       },
       {
         label: "2. 單字中文",
         text: item.meaningZh,
         lang: "zh-TW",
         times: state.altLoop.meaningRepeat,
+        zhKaraokeId: "followWordZh",
         highlightId: "followWordZh",
         highlightClass: "is-zh-active"
       },
@@ -4544,13 +4741,15 @@
         text: item.exampleEn,
         lang: "en-US",
         times: state.altLoop.exampleRepeat,
-        karaokeId: "followEnText"
+        karaokeId: "followEnText",
+        zhSyncId: "followZhText"
       },
       {
         label: "4. 例句中文",
         text: item.exampleZh,
         lang: "zh-TW",
         times: state.altLoop.exampleZhRepeat,
+        zhKaraokeId: "followZhText",
         highlightId: "followZhBlock",
         highlightClass: "is-zh-active"
       }
@@ -4571,6 +4770,8 @@
         const speakOpts = {};
         if (state.consoleMode === "alt") {
           if (st.karaokeId && $(st.karaokeId)) speakOpts.karaokeTarget = $(st.karaokeId);
+          if (st.zhSyncId && $(st.zhSyncId)) speakOpts.zhSyncTarget = $(st.zhSyncId);
+          if (st.zhKaraokeId && $(st.zhKaraokeId)) speakOpts.zhKaraokeTarget = $(st.zhKaraokeId);
           if (st.highlightId && $(st.highlightId)) {
             speakOpts.highlightEl = $(st.highlightId);
             speakOpts.highlightClass = st.highlightClass;
@@ -4905,7 +5106,8 @@
       await speakText(lineA.en, "en-US", {
         rate: enRate,
         pitch: 1.06,
-        karaokeTarget: state.consoleMode === "dialog" ? $("followEnText") : null
+        karaokeTarget: state.consoleMode === "dialog" ? $("followEnText") : null,
+        zhSyncTarget: state.consoleMode === "dialog" ? $("followZhText") : null
       });
       if (!isAlive()) return false;
       if (lineB) {
@@ -4914,7 +5116,8 @@
         await speakText(lineB.en, "en-US", {
           rate: Math.max(0.7, enRate * 0.98),
           pitch: 0.94,
-          karaokeTarget: state.consoleMode === "dialog" ? $("followEnText") : null
+          karaokeTarget: state.consoleMode === "dialog" ? $("followEnText") : null,
+          zhSyncTarget: state.consoleMode === "dialog" ? $("followZhText") : null
         });
         if (!isAlive()) return false;
       }
@@ -4938,6 +5141,7 @@
       await speakText(lineA.zh, "zh-TW", {
         rate: zhRate,
         pitch: 1.04,
+        zhKaraokeTarget: state.consoleMode === "dialog" ? $("followZhText") : null,
         highlightEl: state.consoleMode === "dialog" ? $("followZhBlock") : null,
         highlightClass: "is-zh-active"
       });
@@ -4948,6 +5152,7 @@
         await speakText(lineB.zh, "zh-TW", {
           rate: zhRate,
           pitch: 0.96,
+          zhKaraokeTarget: state.consoleMode === "dialog" ? $("followZhText") : null,
           highlightEl: state.consoleMode === "dialog" ? $("followZhBlock") : null,
           highlightClass: "is-zh-active"
         });
@@ -5929,6 +6134,13 @@
         toggleFollowFullscreen();
       });
     }
+    if ($("followFsSpeedGroup")) {
+      $("followFsSpeedGroup").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("button[data-speed]");
+        if (!btn) return;
+        applyFollowSpeed(parseFloat(btn.dataset.speed) || 1.0);
+      });
+    }
     if ($("followPlayPauseBtn")) {
       $("followPlayPauseBtn").addEventListener("click", function () {
         const mode = state.consoleMode || "alt";
@@ -6050,6 +6262,7 @@
       const val = parseFloat(ev.target.value);
       state.settings.enRate = val;
       $("enRateValue").textContent = val.toFixed(2) + "x";
+      syncFollowSpeedUI();
       saveSettings();
     });
 
@@ -6331,6 +6544,7 @@
     renderAltLoopUI();
     renderDialogSection();
     rebuildPlayerQueue();
+    syncFollowSpeedUI();
   }
 
   function renderVersionWatermark() {
