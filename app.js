@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第015版",
-    updatedAt: "2026/11/29 19:35"
+    version: "第015A版",
+    updatedAt: "2026/11/29 19:49"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -718,7 +718,10 @@
       throw new Error("GAS 回傳非 JSON 格式");
     }
     if (parsed.ok === false || parsed.status === "error") {
-      throw new Error(parsed.error || parsed.message || "GAS 執行失敗");
+      const gasErr = new Error(parsed.message || parsed.error || "GAS 執行失敗");
+      gasErr.reason = parsed.reason || "";
+      gasErr.payload = parsed;
+      throw gasErr;
     }
     return parsed;
   }
@@ -5499,13 +5502,68 @@
     return lines.join("\n");
   }
 
+  function setYtCcStatus(message, tone) {
+    const el = $("ytCcStatusBanner");
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = "";
+      el.className = "yt-cc-status";
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+    el.className = "yt-cc-status" + (tone ? " is-" + tone : "");
+  }
+
+  function formatYoutubeCcSourceLabel(source) {
+    const map = {
+      "youtubei-android": "YouTube 行動端播放器",
+      "watch-page": "YouTube 影片頁面",
+      "youtubei-web": "YouTube 網頁播放器",
+      "timedtext-fallback": "公開 timedtext 端點",
+      "caption-tracks": "公開字幕軌"
+    };
+    return map[source] || "公開字幕軌";
+  }
+
+  function resolveYoutubeCcErrorMessage(err) {
+    const rawMsg = (err && err.message) ? String(err.message) : "";
+    const reason = (err && err.reason) ? String(err.reason) : "";
+
+    if (/Unknown POST action:\s*fetchYoutubeCaptions/i.test(rawMsg)) {
+      return "⚠️ 雲端 GAS 尚未部署最新版（缺少 fetchYoutubeCaptions 路由），請將最新 GAS.txt 重新部署為網頁應用程式；您也可先改用 YouTube 影片下方的「顯示文字記錄」複製貼上。";
+    }
+    if (reason === "YOUTUBE_BLOCKED") {
+      return "⚠️ " + (rawMsg || "YouTube 暫時阻擋伺服器端請求或需要驗證，請改用 YouTube 影片下方的「顯示文字記錄」複製貼上。");
+    }
+    if (reason === "NO_CAPTIONS") {
+      return "ℹ️ " + (rawMsg || "此影片未提供公開 CC 字幕（含自動字幕），請改用 YouTube「顯示文字記錄」或手動貼上文字。");
+    }
+    if (reason === "CAPTION_FETCH_EMPTY" || reason === "VIDEO_UNAVAILABLE" || reason === "INVALID_VIDEO_ID") {
+      return "⚠️ " + rawMsg;
+    }
+    if (/GAS 回傳非 JSON 格式|GAS POST HTTP/i.test(rawMsg)) {
+      return "⚠️ 雲端 GAS 回傳非預期格式（" + rawMsg + "），請確認 GAS 網址與權限設定，或改用 YouTube「顯示文字記錄」複製貼上。";
+    }
+    if (/逾時|Failed to fetch|NetworkError/i.test(rawMsg)) {
+      return "⚠️ 連線至雲端 GAS 失敗或逾時（" + rawMsg + "），請稍後重試，或改用 YouTube「顯示文字記錄」複製貼上。";
+    }
+    if (rawMsg) {
+      return "⚠️ 無法取得 CC 字幕：" + rawMsg + "（建議改用 YouTube「顯示文字記錄」複製貼上）";
+    }
+    return "ℹ️ 目前無法取得公開 CC 字幕，請改用 YouTube 影片下方的「顯示文字記錄」複製貼上。";
+  }
+
   async function fetchYoutubeCcCaptions() {
     const urlInput = $("ytUrlInput");
     const fetchBtn = $("ytFetchCcBtn");
     const url = urlInput ? urlInput.value.trim() : "";
     const videoId = extractYoutubeId(url);
     if (!videoId) {
-      showToast("請先貼上有效的 YouTube 影片連結（支援 watch?v= / youtu.be/ / shorts/）", "warn");
+      const invalidMsg = "請先貼上有效的 YouTube 影片連結（支援 watch?v= / youtu.be/ / shorts/）";
+      setYtCcStatus("⚠️ " + invalidMsg, "warn");
+      showToast(invalidMsg, "warn");
       return;
     }
 
@@ -5513,10 +5571,10 @@
     const origText = fetchBtn ? fetchBtn.textContent : "📥 抓 CC 字幕";
     if (fetchBtn) {
       fetchBtn.disabled = true;
-      fetchBtn.textContent = "⏳ 抓取 CC 中...";
+      fetchBtn.textContent = "⏳ 檢查 CC 字幕中...";
     }
+    setYtCcStatus("🔄 正在檢查公開 CC 字幕軌（依序嘗試多來源與英／中語系備援）...", "loading");
 
-    const noCcMsg = "此影片沒有開放 CC 字幕，請改用貼上文字";
     try {
       const res = await gasPost(
         {
@@ -5524,13 +5582,16 @@
           videoId: videoId,
           url: url
         },
-        30000
+        35000
       );
       const captions = cleanFetchedYoutubeCaptions(
         (res && (res.captions || res.transcript || res.text)) || ""
       );
       if (!captions) {
-        showToast(noCcMsg, "warn");
+        const emptyMsg =
+          "ℹ️ 此影片未抓到有效 CC 字幕內容，請改用 YouTube 影片下方的「顯示文字記錄」複製貼上。";
+        setYtCcStatus(emptyMsg, "warn");
+        showToast(emptyMsg, "warn");
         return;
       }
       if ($("ytTranscriptInput")) {
@@ -5539,9 +5600,22 @@
       if ($("ytTitleInput") && !$("ytTitleInput").value.trim() && res && res.title) {
         $("ytTitleInput").value = res.title;
       }
-      showToast("📥 已抓到公開 CC 字幕並清除時間軸！請點下方解析按鈕生成字卡", "success");
-    } catch (_) {
-      showToast(noCcMsg, "warn");
+      const langLabel = (res && (res.langName || res.lang)) ? String(res.langName || res.lang) : "CC";
+      const autoTag = res && res.isAuto ? "・自動字幕" : "";
+      const sourceLabel = formatYoutubeCcSourceLabel(res && res.source ? res.source : "");
+      const okMsg =
+        "✅ 已抓到公開 CC 字幕（語系：" +
+        langLabel +
+        autoTag +
+        "｜來源：" +
+        sourceLabel +
+        "）並自動清除時間軸，請點下方解析按鈕生成字卡！";
+      setYtCcStatus(okMsg, "success");
+      showToast("📥 已抓到公開 CC 字幕（" + langLabel + autoTag + "）！", "success");
+    } catch (err) {
+      const friendlyMsg = resolveYoutubeCcErrorMessage(err);
+      setYtCcStatus(friendlyMsg, "warn");
+      showToast(friendlyMsg, "warn");
     } finally {
       if (fetchBtn) {
         fetchBtn.disabled = false;

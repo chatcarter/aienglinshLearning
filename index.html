@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第015版";
+      var ver = params.get("ver") || "第015A版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -824,6 +824,7 @@
                   📥 抓 CC 字幕
                 </button>
               </div>
+              <div class="yt-cc-status" id="ytCcStatusBanner" hidden aria-live="polite"></div>
             </div>
 
             <div class="form-group">
@@ -894,21 +895,21 @@
       </section>
     </main>
 
-    <!-- App Footer (Version Watermark & Changelog v015) -->
+    <!-- App Footer (Version Watermark & Changelog v015A) -->
     <footer class="app-footer">
       <div class="footer-inner">
         <button
           type="button"
           class="version-watermark"
           id="versionWatermark"
-          title="第015版 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
-          aria-label="第015版，點擊執行深層強制更新"
-        >第015版</button>
+          title="第015A版 2026/11/29 19:49 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第015A版，點擊執行深層強制更新"
+        >第015A版</button>
         <button
           type="button"
           class="btn btn-outline btn-sm changelog-trigger-btn"
           id="openChangelogBtn"
-          title="查看完整版本更新日誌（第001版～第015版）"
+          title="查看完整版本更新日誌（第001版～第015A版）"
           aria-label="開啟版本更新日誌"
         >📜 更新日誌</button>
       </div>
@@ -1361,18 +1362,29 @@
     </div>
   </div>
 
-  <!-- MODAL 6: Changelog Modal (v015, z-index: 950) -->
+  <!-- MODAL 6: Changelog Modal (v015A, z-index: 950) -->
   <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
     <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
       <div class="modal-header sticky-header changelog-modal-header">
         <div class="modal-header-title-group">
           <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
-          <span class="badge badge-cyan">第001版 ～ 第015版</span>
+          <span class="badge badge-cyan">第001版 ～ 第015A版</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
       </div>
       <div class="changelog-modal-body">
         <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第015A版</span>
+                <span class="changelog-date">2026/11/29 19:49</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>強化 YouTube 抓 CC 字幕多來源／多語系備援與清楚錯誤提示</strong></div><ul class="changelog-items"><li>(1) 升級 <code>GAS.txt</code> 至 v011，<code>fetchYoutubeCaptions</code> 依序嘗試 <code>youtubei/v1/player</code>（ANDROID client）、watch 頁面 <code>ytInitialPlayerResponse</code>、<code>youtubei/v1/player</code>（WEB client）與公開 <code>timedtext</code> 多途徑備援，安全捕捉同意頁／驗證／年齡限制例外；</li><li>(2) 建立多語系字幕軌排序備援清單（英文 <code>en/en-US/en-GB</code> ➔ 繁體中文 <code>zh-Hant/zh-TW</code> ➔ 簡體中文 <code>zh-Hans/zh-CN</code> ➔ 其他語系，兼顧人工與 <code>asr</code> 自動字幕），單條字幕為空時自動嘗試下一條，並完整支援 XML 與 <code>json3</code> 格式及 HTML 實體解碼；</li><li>(3) 後端回傳明確 <code>reason</code> 與 <code>message</code>，前端 <code>app.js</code> 新增進行中提示與 <code>#ytCcStatusBanner</code> 狀態列，成功時顯示抓到的語系與來源，失敗時清楚指出是未部署新版 GAS、YouTube 暫時阻擋驗證或影片無公開 CC 字幕，並引導改用 YouTube「顯示文字記錄」複製貼上（零額外 AI 消耗）；</li><li>(4) 頁尾版本膠囊更新為 <code>第015A版</code>，完整保留深層強制更新穿透力與響應式防重疊排版。</li></ul>
+            </div>
+          </div>
           <div class="changelog-card">
             <div class="changelog-card-head">
               <div class="changelog-badge-group">
@@ -1584,7 +1596,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第015版";
+      var ver = params.get("ver") || "第015A版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
