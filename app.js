@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第016版",
-    updatedAt: "2026/11/29 20:43"
+    version: "第016A版",
+    updatedAt: "2026/11/29 21:11"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -6000,6 +6000,186 @@
     "wouldn", "yeah", "year", "years", "yes", "yet", "you", "your", "yours", "yourself", "yourselves"
   ]);
 
+  function trimConciseEnglishClause(sentence, targetWord, maxWords) {
+    const limit = maxWords || 14;
+    const cleaned = stripUrlsFromLine(sentence || "").replace(/\s+/g, " ").trim();
+    if (!cleaned) return "";
+
+    const words = cleaned.split(/\s+/);
+    if (words.length <= limit) {
+      const cap = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+      return /[.!?]$/.test(cap) ? cap : cap + ".";
+    }
+
+    const targetLower = String(targetWord || "").toLowerCase().split(/\s+/)[0] || "";
+    // 優先從子句切分（逗號、分號、連接詞）找出包含目標單字的最精簡子句
+    const clauses = cleaned
+      .split(/(?:[,;—–]|\s-\s|\s+(?:because|which|while|although|however|before|after)\s+)/i)
+      .map(function (c) {
+        return c.trim();
+      })
+      .filter(function (c) {
+        return c.split(/\s+/).length >= 4;
+      });
+
+    for (let i = 0; i < clauses.length; i += 1) {
+      const cWords = clauses[i].split(/\s+/);
+      if (targetLower && clauses[i].toLowerCase().indexOf(targetLower) >= 0 && cWords.length <= limit) {
+        const cap = clauses[i].charAt(0).toUpperCase() + clauses[i].slice(1);
+        return /[.!?]$/.test(cap) ? cap : cap + ".";
+      }
+    }
+
+    // 否則圍繞目標單字擷取最多 14 字的精簡視窗
+    let hitIdx = 0;
+    if (targetLower) {
+      for (let i = 0; i < words.length; i += 1) {
+        if (words[i].toLowerCase().indexOf(targetLower) >= 0) {
+          hitIdx = i;
+          break;
+        }
+      }
+    }
+    const half = Math.floor(limit / 2);
+    let start = Math.max(0, hitIdx - half);
+    let end = Math.min(words.length, start + limit);
+    if (end - start < limit) {
+      start = Math.max(0, end - limit);
+    }
+    let slice = words.slice(start, end).join(" ").replace(/^[,;:\-–\s]+|[,;:\-–\s]+$/g, "");
+    if (!slice) slice = words.slice(0, limit).join(" ");
+    slice = slice.charAt(0).toUpperCase() + slice.slice(1);
+    return /[.!?]$/.test(slice) ? slice : slice + ".";
+  }
+
+  function extractChineseTopicVocabOffline(rawText, titleText) {
+    const lexicon =
+      (window.ScenarioLibrary && Array.isArray(window.ScenarioLibrary.OFFLINE_TOPIC_LEXICON))
+        ? window.ScenarioLibrary.OFFLINE_TOPIC_LEXICON
+        : [];
+    const topicMeta =
+      (window.ScenarioLibrary && window.ScenarioLibrary.OFFLINE_TOPIC_META) || {};
+    if (lexicon.length === 0) return [];
+
+    const cleanBody = cleanFetchedYoutubeCaptions(rawText);
+    const titleStr = String(titleText || "").trim();
+    const titleLower = titleStr.toLowerCase();
+    const bodyLower = cleanBody.toLowerCase();
+    const combinedLen = (titleStr + cleanBody).replace(/\s+/g, "").length;
+
+    const countOccurrences = function (haystack, needle, maxCap) {
+      if (!haystack || !needle) return 0;
+      let count = 0;
+      let pos = 0;
+      while (count < maxCap) {
+        const idx = haystack.indexOf(needle, pos);
+        if (idx < 0) break;
+        count += 1;
+        pos = idx + needle.length;
+      }
+      return count;
+    };
+
+    // 1. 計算各生活主題權重
+    const topicScores = {};
+    Object.keys(topicMeta).forEach(function (tKey) {
+      const triggers = String((topicMeta[tKey] && topicMeta[tKey].triggers) || "")
+        .split("|")
+        .filter(Boolean);
+      let score = 0;
+      triggers.forEach(function (kw) {
+        const kwL = kw.toLowerCase();
+        if (titleLower.indexOf(kwL) >= 0) score += 10;
+        const bodyHits = countOccurrences(bodyLower, kwL, 5);
+        if (bodyHits > 0) score += 2.5 + bodyHits * 1.2;
+      });
+      topicScores[tKey] = score;
+    });
+
+    // 2. 計算每筆離線雙語詞庫條目的關聯分數
+    const scored = lexicon.map(function (entry, idx) {
+      let directScore = 0;
+      const wordLower = String(entry.word || "").toLowerCase();
+      if (wordLower.length >= 3) {
+        if (titleLower.indexOf(wordLower) >= 0) directScore += 14;
+        if (bodyLower.indexOf(wordLower) >= 0) directScore += 9;
+      }
+      const kws = Array.isArray(entry.keywords) ? entry.keywords : [];
+      for (let i = 0; i < kws.length; i += 1) {
+        const kwL = String(kws[i] || "").toLowerCase();
+        if (!kwL) continue;
+        if (titleLower.indexOf(kwL) >= 0) directScore += 12;
+        const hits = countOccurrences(bodyLower, kwL, 4);
+        if (hits > 0) directScore += 4 + hits * 1.5;
+      }
+      const topicScore = topicScores[entry.topic] || 0;
+      const totalScore = directScore + topicScore * 0.45;
+      return {
+        entry: entry,
+        directScore: directScore,
+        topicScore: topicScore,
+        totalScore: totalScore,
+        origIdx: idx
+      };
+    });
+
+    scored.sort(function (a, b) {
+      if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+      if (b.directScore !== a.directScore) return b.directScore - a.directScore;
+      return a.origIdx - b.origIdx;
+    });
+
+    // 決定目標題數：內容豐富時穩定產出 55～60 題；極短文字只擷取有效相關詞彙不硬湊雜訊
+    const directMatched = scored.filter(function (s) {
+      return s.directScore > 0;
+    });
+    const hasTopicMatch = Object.keys(topicScores).some(function (k) {
+      return topicScores[k] > 0;
+    });
+
+    let targetCount = 58;
+    if (combinedLen < 24) {
+      targetCount = Math.min(20, Math.max(directMatched.length, hasTopicMatch ? 12 : 8));
+    } else if (combinedLen < 50) {
+      targetCount = Math.min(40, Math.max(directMatched.length, 25));
+    } else {
+      targetCount = 58;
+    }
+
+    const picked = [];
+    const seenWords = new Set();
+
+    // 先放入直接命中的詞彙
+    for (let i = 0; i < scored.length && picked.length < targetCount; i += 1) {
+      const s = scored[i];
+      if (s.directScore <= 0) continue;
+      const key = s.entry.word.toLowerCase();
+      if (seenWords.has(key)) continue;
+      seenWords.add(key);
+      picked.push(s.entry);
+    }
+
+    // 若不足目標題數，從高相關主題依權重遞補至 50～60 張（若完全無命中主題則取旅遊／生活高頻詞）
+    for (let i = 0; i < scored.length && picked.length < targetCount; i += 1) {
+      const s = scored[i];
+      if (combinedLen < 24 && s.topicScore <= 0) break;
+      const key = s.entry.word.toLowerCase();
+      if (seenWords.has(key)) continue;
+      seenWords.add(key);
+      picked.push(s.entry);
+    }
+
+    return picked.slice(0, 60).map(function (e) {
+      return {
+        word: e.word,
+        partOfSpeech: e.partOfSpeech || (e.word.includes(" ") ? "phrase" : "word"),
+        meaningZh: e.meaningZh,
+        exampleEn: e.exampleEn,
+        exampleZh: e.exampleZh
+      };
+    });
+  }
+
   function extractTopicVocabFromTranscript(sentences) {
     const cleanSentences = (sentences || [])
       .map(function (s) {
@@ -6011,13 +6191,23 @@
 
     if (cleanSentences.length === 0) return [];
 
+    // 建立內建詞庫快速查詢表，若英文生詞剛好在詞庫中可直接帶出繁體中文釋義
+    const lexiconMap = new Map();
+    const lexicon =
+      (window.ScenarioLibrary && Array.isArray(window.ScenarioLibrary.OFFLINE_TOPIC_LEXICON))
+        ? window.ScenarioLibrary.OFFLINE_TOPIC_LEXICON
+        : [];
+    lexicon.forEach(function (e) {
+      if (e && e.word) lexiconMap.set(e.word.toLowerCase(), e);
+    });
+
     const candidates = new Map();
     const recordCandidate = function (term, pos, sentence, bonusScore) {
       const key = term.toLowerCase();
       if (candidates.has(key)) {
         const entry = candidates.get(key);
         entry.score += 1 + (bonusScore || 0);
-        if (sentence.length < entry.exampleEn.length && sentence.length >= 18) {
+        if (sentence.length < entry.exampleEn.length && sentence.length >= 16) {
           entry.exampleEn = sentence;
         }
       } else {
@@ -6038,10 +6228,8 @@
 
       // Extract 2-word topic collocations (both non-stop-words, length >= 4)
       for (let i = 0; i < cleanedTokens.length - 1; i += 1) {
-        const w1 = cleanedTokens[i];
-        const w2 = cleanedTokens[i + 1];
-        const l1 = w1.toLowerCase();
-        const l2 = w2.toLowerCase();
+        const l1 = cleanedTokens[i].toLowerCase();
+        const l2 = cleanedTokens[i + 1].toLowerCase();
         if (
           l1.length >= 4 &&
           l2.length >= 4 &&
@@ -6049,7 +6237,9 @@
           !TRANSCRIPT_STOP_WORDS.has(l2) &&
           l1 !== l2
         ) {
-          recordCandidate(l1 + " " + l2, "phrase", sent, 0.7);
+          const phrase = l1 + " " + l2;
+          const lexBonus = lexiconMap.has(phrase) ? 2.0 : 0.7;
+          recordCandidate(phrase, "phrase", sent, lexBonus);
         }
       }
 
@@ -6057,7 +6247,8 @@
       cleanedTokens.forEach(function (tok) {
         const lw = tok.toLowerCase();
         if (lw.length < 4 || TRANSCRIPT_STOP_WORDS.has(lw)) return;
-        recordCandidate(lw, "word", sent, lw.length >= 6 ? 0.35 : 0.1);
+        const lexBonus = lexiconMap.has(lw) ? 1.5 : lw.length >= 6 ? 0.35 : 0.1;
+        recordCandidate(lw, "word", sent, lexBonus);
       });
     });
 
@@ -6066,7 +6257,25 @@
     });
 
     const picked = [];
+    const seenExact = new Set();
     const usedSingleWords = new Set();
+
+    const pushCandidate = function (cand) {
+      const key = cand.word.toLowerCase();
+      if (seenExact.has(key)) return;
+      seenExact.add(key);
+      const lexHit = lexiconMap.get(key);
+      const conciseEx = trimConciseEnglishClause(cand.exampleEn, cand.word, 14);
+      picked.push({
+        word: cand.word,
+        meaningZh: lexHit ? lexHit.meaningZh : "（待補中文）",
+        exampleEn: conciseEx || (lexHit ? lexHit.exampleEn : cand.exampleEn),
+        exampleZh: lexHit && !conciseEx ? lexHit.exampleZh : "（待補例句翻譯）",
+        partOfSpeech: lexHit ? lexHit.partOfSpeech : cand.partOfSpeech
+      });
+    };
+
+    // Pass 1：優先不重複的片語與核心單詞
     for (let i = 0; i < sorted.length && picked.length < 60; i += 1) {
       const cand = sorted[i];
       if (cand.partOfSpeech === "phrase") {
@@ -6078,27 +6287,22 @@
         if (usedSingleWords.has(cand.word.toLowerCase())) continue;
         usedSingleWords.add(cand.word.toLowerCase());
       }
-
-      let ex = cand.exampleEn;
-      if (ex.length > 130) {
-        const cut = ex.slice(0, 127);
-        const sp = cut.lastIndexOf(" ");
-        ex = (sp > 60 ? cut.slice(0, sp) : cut) + "...";
-      }
-
-      picked.push({
-        word: cand.word,
-        meaningZh: "（待補中文）",
-        exampleEn: ex,
-        exampleZh: "（待補例句翻譯）",
-        partOfSpeech: cand.partOfSpeech
-      });
+      pushCandidate(cand);
     }
 
-    return picked;
+    // Pass 2：若影片內容豐富且尚未滿 55 題，從剩餘獨特單詞／片語遞補至 60 題
+    if (picked.length < 55) {
+      for (let i = 0; i < sorted.length && picked.length < 60; i += 1) {
+        pushCandidate(sorted[i]);
+      }
+    }
+
+    return picked.slice(0, 60);
   }
 
-  function parseTextToItems(rawText) {
+  function parseTextToItems(rawText, options) {
+    const opts = options || {};
+    const titleText = String(opts.title || "").trim();
     const lines = String(rawText || "")
       .replace(/\r\n/g, "\n")
       .split("\n")
@@ -6106,7 +6310,6 @@
         return line.trim();
       })
       .filter(function (line) {
-        // Skip empty lines, pure SRT sequence numbers, SRT timestamp spans, URLs, and promo footers
         if (!line) return false;
         if (/^\d+$/.test(line)) return false;
         if (/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(line)) return false;
@@ -6114,7 +6317,6 @@
         return true;
       })
       .map(function (line) {
-        // Strip leading timestamps like [00:12] or 00:12 or 01:02:03 and inline URLs
         return stripUrlsFromLine(
           line.replace(/^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*[-–]?\s*/, "")
         );
@@ -6123,6 +6325,7 @@
 
     const items = [];
     const freeEnglishSentences = [];
+    const freeChineseChunks = [];
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
@@ -6161,7 +6364,14 @@
 
       // Case 3: Alternating English line followed by Chinese line
       const nextLine = lines[i + 1] || "";
-      if (!hasChineseChars(line) && nextLine && hasChineseChars(nextLine) && !nextLine.includes("|")) {
+      if (
+        !hasChineseChars(line) &&
+        line.length <= 160 &&
+        nextLine &&
+        hasChineseChars(nextLine) &&
+        nextLine.length <= 160 &&
+        !nextLine.includes("|")
+      ) {
         items.push({
           word: line,
           meaningZh: nextLine,
@@ -6173,24 +6383,53 @@
         continue;
       }
 
-      // Case 4: Pure English transcript paragraph -> collect sentences for topic vocabulary extraction
-      const sentences = line
-        .split(/(?<=[.!?])\s+/)
-        .map(function (s) {
-          return s.trim();
-        })
-        .filter(function (s) {
-          return s.length >= 4 && !hasChineseChars(s) && !isPromotionalTranscriptLine(s);
-        });
+      // Case 4: Unstructured transcript text (Chinese-dominant or English-dominant)
+      if (hasChineseChars(line)) {
+        freeChineseChunks.push(line);
+      } else {
+        const sentences = line
+          .split(/(?<=[.!?])\s+/)
+          .map(function (s) {
+            return s.trim();
+          })
+          .filter(function (s) {
+            return s.length >= 4 && !hasChineseChars(s) && !isPromotionalTranscriptLine(s);
+          });
 
-      sentences.forEach(function (sent) {
-        freeEnglishSentences.push(sent);
-      });
+        sentences.forEach(function (sent) {
+          // 若為無標點超長英文自動字幕，每 16 字切一段以利子句萃取
+          const wArr = sent.split(/\s+/);
+          if (wArr.length > 26 && !/[.!?]/.test(sent)) {
+            for (let k = 0; k < wArr.length; k += 16) {
+              freeEnglishSentences.push(wArr.slice(k, k + 16).join(" "));
+            }
+          } else {
+            freeEnglishSentences.push(sent);
+          }
+        });
+      }
     }
 
-    if (freeEnglishSentences.length > 0) {
-      const vocabItems = extractTopicVocabFromTranscript(freeEnglishSentences);
-      vocabItems.forEach(function (vi) {
+    const zhTextAll = freeChineseChunks.join("\n");
+    const enTextAll = freeEnglishSentences.join(" ");
+    const zhCharCount = (zhTextAll.match(/[\u4e00-\u9fff]/g) || []).length;
+    const enWordCount = (enTextAll.match(/[A-Za-z]{3,}/g) || []).length;
+
+    // 情境 A：以中文為主的字幕（含無標點長文）➔ 透過離線雙語主題詞庫精準產出 50～60 張中英關鍵字單詞卡
+    if (zhCharCount >= 10 && zhCharCount >= enWordCount) {
+      const zhVocabItems = extractChineseTopicVocabOffline(zhTextAll + "\n" + enTextAll, titleText);
+      zhVocabItems.forEach(function (vi) {
+        items.push(vi);
+      });
+    } else if (freeEnglishSentences.length > 0) {
+      // 情境 B：以英文為主的字幕 ➔ 精選 50～60 個核心實詞／短片語＋精簡 14 字內延伸短例句
+      const enVocabItems = extractTopicVocabFromTranscript(freeEnglishSentences);
+      enVocabItems.forEach(function (vi) {
+        items.push(vi);
+      });
+    } else if (zhCharCount > 0) {
+      const fallbackZh = extractChineseTopicVocabOffline(zhTextAll, titleText);
+      fallbackZh.forEach(function (vi) {
         items.push(vi);
       });
     }
@@ -6496,10 +6735,18 @@
 
     items.forEach(function (it, idx) {
       const card = createEl("div", "yt-parsed-card");
-      card.appendChild(createEl("div", "yt-parsed-word", idx + 1 + ". " + it.word));
+      const head = createEl("div", "yt-parsed-word-row");
+      head.appendChild(createEl("div", "yt-parsed-word", idx + 1 + ". " + it.word));
+      if (it.partOfSpeech) {
+        head.appendChild(createEl("span", "yt-parsed-pos", it.partOfSpeech));
+      }
+      card.appendChild(head);
       card.appendChild(createEl("div", "yt-parsed-meaning", it.meaningZh));
       if (it.exampleEn && it.exampleEn !== it.word) {
         card.appendChild(createEl("div", "yt-parsed-example", it.exampleEn));
+      }
+      if (it.exampleZh && !isPlaceholderChinese(it.exampleZh) && it.exampleZh !== it.meaningZh) {
+        card.appendChild(createEl("div", "yt-parsed-example-zh", it.exampleZh));
       }
       list.appendChild(card);
     });
@@ -6508,22 +6755,23 @@
   function handleYoutubeOfflineParse() {
     state.ytCloudScenario = null;
     const raw = $("ytTranscriptInput").value.trim();
+    const ytTitle = $("ytTitleInput") ? $("ytTitleInput").value.trim() : "";
     if (!raw) {
       showToast("請先貼上 YouTube 字幕、逐字稿或單字清單", "warn");
       return;
     }
-    const items = parseTextToItems(raw);
+    const items = parseTextToItems(raw, { title: ytTitle });
     if (items.length === 0) {
-      showToast("未能切分出有效英文句子，請確認內容包含英文文字", "warn");
+      showToast("未能萃取有效關鍵字卡，請確認字幕內容", "warn");
       return;
     }
     renderYoutubeParsedPreview(items);
     const missingCount = items.filter(itemNeedsChineseTranslation).length;
     if (missingCount > 0 && (getGasUrl() || state.settings.geminiApiKey.trim())) {
-      showToast("離線解析完成（" + items.length + " 張字卡），正自動補齊中文翻譯...", "success");
+      showToast("離線解析完成（" + items.length + " 張關鍵字卡），正自動補齊中文翻譯...", "success");
       translateYoutubeParsedItems({ auto: true });
     } else {
-      showToast("離線解析完成！共萃取 " + items.length + " 張字卡", "success");
+      showToast("離線智慧解析完成！共產出 " + items.length + " 張雙語關鍵字單詞卡", "success");
     }
   }
 
@@ -6544,12 +6792,13 @@
 
     const cleanTranscript = cleanFetchedYoutubeCaptions(raw).slice(0, 8000);
     const prompt = [
-      "你是台灣母語英文老師。請先辨識這段 YouTube 影片字幕的核心主題，再挑出與該主題最相關、實用的英文生詞或短片語（上限 60 個，排除網址、宣傳雜訊與冷門專有名詞）。",
-      "嚴格規定：word 欄位只能放『生詞或短片語』（1～4 個字），絕對不可放整段長句；exampleEn 欄位放『簡短好念的英文延伸例句』，生詞與例句必須嚴格分開。",
+      "你是台灣母語英文老師。請先辨識這段 YouTube 影片標題與字幕的核心主題，再挑出與該主題高度相關、實用的英文生詞或短片語（目標產出 50～60 個；若為極短影片則擷取所有有效相關詞彙，排除網址、宣傳雜訊與冷門專有名詞）。",
+      "嚴格規定：word 欄位只能放『英文生詞或短片語』（1～4 個字），絕對不可放整段長句；exampleEn 欄位放『14 字以內、簡短好念的英文延伸例句』，生詞與例句必須嚴格分開。",
       "Return ONLY valid JSON: {\"topic\":\"影片主題\",\"items\":[{\"word\":\"...\",\"partOfSpeech\":\"phrase|noun|verb|adj\",\"meaningZh\":\"繁體中文意思\",\"exampleEn\":\"Short natural example sentence.\",\"exampleZh\":\"延伸例句繁體中文翻譯\"}]}",
+      ytTitle ? "Video Title: " + ytTitle : "",
       "Transcript:",
       cleanTranscript
-    ].join("\n");
+    ].filter(Boolean).join("\n");
 
     try {
       let extracted = [];

@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第016版";
+      var ver = params.get("ver") || "第016A版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -949,21 +949,21 @@
       </section>
     </main>
 
-    <!-- App Footer (Version Watermark & Changelog v016) -->
+    <!-- App Footer (Version Watermark & Changelog v016A) -->
     <footer class="app-footer">
       <div class="footer-inner">
         <button
           type="button"
           class="version-watermark"
           id="versionWatermark"
-          title="第016版 2026/11/29 20:43 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
-          aria-label="第016版，點擊執行深層強制更新"
-        >第016版</button>
+          title="第016A版 2026/11/29 21:11 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第016A版，點擊執行深層強制更新"
+        >第016A版</button>
         <button
           type="button"
           class="btn btn-outline btn-sm changelog-trigger-btn"
           id="openChangelogBtn"
-          title="查看完整版本更新日誌（第001版～第016版）"
+          title="查看完整版本更新日誌（第001版～第016A版）"
           aria-label="開啟版本更新日誌"
         >📜 更新日誌</button>
       </div>
@@ -1430,18 +1430,29 @@
     </div>
   </div>
 
-  <!-- MODAL 6: Changelog Modal (v016, z-index: 950) -->
+  <!-- MODAL 6: Changelog Modal (v016A, z-index: 950) -->
   <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
     <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
       <div class="modal-header sticky-header changelog-modal-header">
         <div class="modal-header-title-group">
           <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
-          <span class="badge badge-cyan">第001版 ～ 第016版</span>
+          <span class="badge badge-cyan">第001版 ～ 第016A版</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
       </div>
       <div class="changelog-modal-body">
         <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第016A版</span>
+                <span class="changelog-date">2026/11/29 21:11</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>離線智慧解析直接產出 50～60 個中英關鍵字單詞卡＋延伸短例句</strong></div><ul class="changelog-items"><li>(1) 於 <code>scenarios.js</code> 內建涵蓋旅遊機場、地鐵轉乘、住宿飯店、餐廳美食、購物退稅、景點觀光、親子居家、職場會議、3C 開箱與健康生活共 <strong>376 組離線雙語主題關鍵詞庫</strong>（<code>OFFLINE_TOPIC_LEXICON</code>），每筆皆含英文單字／短片語、繁體中文詞義、延伸英文短例句與中文翻譯；</li><li>(2) 全面升級 <code>parseTextToItems()</code> 與 <code>handleYoutubeOfflineParse()</code>：針對中文字幕（包含整段無標點中文旅遊長文）徹底根除被當成 1 張超長字卡的問題，依標題與字幕關鍵詞及主題權重直接免 Key 產出 <strong>50～60 張中英對照單詞卡</strong>；針對英文字幕則精選 <strong>50～60 個核心實詞與 2 字片語</strong>，搭配 <code>trimConciseEnglishClause()</code> 萃取 14 字內精簡延伸短例句並銜接自動補齊中文翻譯；</li><li>(3) 同步調升「✨ Gemini AI 深度萃取」目標題數為 <strong>50～60 題</strong>主題相關生詞／短片語＋ 14 字內短例句，並優化預覽區「英文單詞＋詞性 ➔ 中文詞義 ➔ 雙語延伸短例句」層次與流暢捲動；</li><li>(4) 頁尾版號膠囊與更新日誌同步更新為 <code>第016A版</code>，手機窄螢幕零重疊、零橫向溢出。</li></ul>
+            </div>
+          </div>
           <div class="changelog-card">
             <div class="changelog-card-head">
               <div class="changelog-badge-group">
@@ -1720,7 +1731,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第016版";
+      var ver = params.get("ver") || "第016A版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)

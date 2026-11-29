@@ -1315,8 +1315,12 @@ input[type="range"] {
 
 .yt-parsed-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 10px;
+  max-height: 520px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
 }
 
 .yt-parsed-card {
@@ -1326,22 +1330,53 @@ input[type="range"] {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
+}
+
+.yt-parsed-word-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .yt-parsed-word {
   font-weight: 700;
   color: var(--cyan);
+  word-break: break-word;
+}
+
+.yt-parsed-pos {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--amber);
+  background: rgba(255, 159, 67, 0.14);
+  border: 1px solid rgba(255, 159, 67, 0.35);
+  border-radius: 999px;
+  padding: 1px 7px;
+  flex-shrink: 0;
 }
 
 .yt-parsed-meaning {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
+  font-weight: 600;
   color: var(--green);
+  word-break: break-word;
 }
 
 .yt-parsed-example {
   font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.yt-parsed-example-zh {
+  font-size: 0.79rem;
   color: var(--text-muted);
+  line-height: 1.4;
+  word-break: break-word;
 }
 
 /* Modals */
