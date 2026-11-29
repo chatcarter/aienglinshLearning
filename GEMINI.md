@@ -1,0 +1,126 @@
+# AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
+
+> **版號標記**：`第001版`  
+> **最後更新**：`2026/11/29 14:10`  
+> **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
+
+---
+
+## 區塊一：專案總覽與系統目標
+
+1. **專案名稱**：AI 英文生活學習與情境對話助手（AI English Life Learning & Scenario Companion）
+2. **專案定位**：跨平台（手機直向／橫向、平板、桌面瀏覽器）免安裝純前端響應式 Web App，聚焦「真實生活情境英語對話、雙語字卡記憶、耳機無間斷語音輪播、YouTube 教學影片解析匯入」。
+3. **視覺與使用體驗規範**：
+   - **高對比深色科技風格**：主背景 `#383838`（深石板灰），搭配卡片層次 `#2B2B2B` / `#424242`、亮青 `#00E5FF`、翠綠 `#2ED573`、琥珀金 `#FF9F43` 與純白 `#FFFFFF` 文字，確保戶外與夜間學習清晰不刺眼。
+   - **版號浮水印**：主介面右上角固定顯示 `第001版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
+4. **核心四大功能模組**：
+   - **情境選擇與擴充面板**：一鍵切換預設情境，支援 JSON 或文字單字表匯入、匯出與管理，無限擴充情境庫。
+   - **雙語互動對話區**：整合瀏覽器語音輸入（`SpeechRecognition`）與文字輸入；每次系統／AI 回應強制輸出標準四段結構：**英文回覆 ＋ 中文翻譯 ＋ 延伸例句（英／中）＋ 重點單字解析**。
+   - **標準雙語字卡與重複練習區**：支援 3D 翻面記憶、單句重複發音（1x / 3x / 無限循環）、一鍵加入「自訂練習清單」。
+   - **耳機自動輪播聽力播放器**：支援設定題數（預設 `10 / 30 / 50` 題或全部），以 `window.speechSynthesis` 串接 `onend` 事件精準控制朗讀序列：**英文單字 ➔ 停頓 ➔ 英文單字複誦 ➔ 中文意思 ➔ 英文例句 ➔ 例句中文翻譯 ➔ 下一題**，並整合 Media Session API 與語速／停頓調整。
+   - **YouTube 教學影片解析匯入模組**：支援貼上 YouTube 連結與字幕／逐字稿／教學文稿，於無 API Key 時亦可透過內建離線解析引擎自動切分產生情境字卡包存入 `localStorage`；若填入選填之 Gemini API Key，則可呼叫 Gemini API 進行智慧語意萃取。
+
+---
+
+## 區塊二：檔案結構與模組職責
+
+```text
+D:\AG-APP\aienglinshLearning\
+├── GEMINI.md                  # 專案規範與開發紀錄（與 PROJECT_ARCHITECTURE.md 100% 同步）
+├── PROJECT_ARCHITECTURE.md    # 專案架構文件（與 GEMINI.md 100% 同步）
+├── .gitignore                 # 排除 _backup/、.env、*.local 與系統暫存檔
+├── index.html                 # 響應式主介面結構、分頁與版本浮水印
+├── style.css                  # 高對比深色 RWD 排版、字卡翻轉動畫、播放器與面板樣式
+├── scenarios.js               # 標準化 JSON Schema 預設情境庫與擴充資料介面
+└── app.js                     # 核心狀態管理、情境引擎、語音辨識、輪播控制器與匯入解析器
+```
+
+- **`scenarios.js`**：純資料層與 Schema 常數（`DEFAULT_SCENARIOS`、`SCENARIO_SCHEMA_VERSION`），掛載於全域 `window.ScenarioLibrary`，與核心 UI 邏輯完全解耦。
+- **`app.js`**：核心骨幹寫死（雙語顯示模板、字卡渲染、TTS `onend` 序列控制器、對話結構強制器、`localStorage` 持久化管理器），動態讀取 `ScenarioLibrary` 與使用者匯入資料。
+
+---
+
+## 區塊三：雙 AI 協作與開發規範
+
+1. **核心骨幹寫死 ＋ 情境資料動態抽離**：
+   - 嚴禁將單字或對話內容寫死於 `index.html` 或 `app.js` 渲染模板中；所有學習內容必須透過標準化 Scenario JSON 物件驅動。
+   - 修改或新增情境時，優先擴充 `scenarios.js` 或使用匯入介面，避免改動穩定渲染骨幹。
+2. **雙檔同步鐵律（`SYNC_EQUAL = True`）**：
+   - 任何對專案規範、架構、資料格式或工作日誌的更新，必須同時寫入 `GEMINI.md` 與 `PROJECT_ARCHITECTURE.md`，且位元組內容須 100% 相等。
+3. **修改前備份原則**：
+   - 凡對既有專案檔案進行修改，須先讀取系統時間（`YYYYMMDD_HHMMSS`），將受影響檔案備份至 `D:\AG-APP\aienglinshLearning\_backup\YYYYMMDD_HHMMSS\`，並確保 `.gitignore` 已排除 `_backup/`。
+4. **檔案編碼與換行規範**：
+   - 所有專案純文字檔案統一採用 **UTF-8（無 BOM）** 與 **Windows `CRLF`（`\r\n`）** 換行格式（`LF_ONLY = 0`）。
+5. **語法與品質驗證規範**：
+   - 每次施工交付前須確認全專案零語法錯誤（`syntaxErrors = 0`）、HTML 標籤與 CSS 括號完整配對、無重複邏輯與無未處理之非同步競爭條件（特別是 `speechSynthesis.onend` 佇列控制）。
+6. **版本浮水印對齊**：
+   - 每次正式提交版本遞增（如 `第001版` ➔ `第002版`），須同步更新 `index.html` 右上角版本浮水印與本文件區塊五工作日誌（含實際日期時間與 Git commit 雜湊值）。
+
+---
+
+## 區塊四：資料結構規範
+
+### 4.1 情境資料 JSON Schema（`scenarios.js` & `localStorage`）
+
+```json
+{
+  "id": "parent-child-daily",
+  "title": "親子日常英文",
+  "subtitle": "居家生活高頻互動句與單字",
+  "category": "日常生活",
+  "icon": "🏠",
+  "source": "builtin | custom | youtube",
+  "youtubeUrl": "",
+  "createdAt": "2026/11/29 14:10",
+  "items": [
+    {
+      "id": "pc-001",
+      "word": "Time to brush your teeth",
+      "phonetic": "/taɪm tuː brʌʃ jʊr tiːθ/",
+      "partOfSpeech": "phrase",
+      "meaningZh": "該刷牙囉",
+      "exampleEn": "It is time to brush your teeth before going to bed.",
+      "exampleZh": "睡覺前該去刷牙囉。",
+      "tags": ["睡前", "習慣"]
+    }
+  ],
+  "dialogues": [
+    {
+      "keywords": ["tooth", "teeth", "brush", "sleep", "bed", "刷牙", "睡覺"],
+      "userPromptHint": "該睡覺刷牙了怎麼說？",
+      "replyEn": "Hey sweetie, it's getting late. Time to brush your teeth and get ready for bed!",
+      "replyZh": "寶貝，時間不早了。該刷牙準備睡覺囉！",
+      "exampleEn": "Don't forget to rinse your mouth after brushing your teeth.",
+      "exampleZh": "刷完牙別忘了漱口喔。",
+      "vocab": [
+        {
+          "word": "brush your teeth",
+          "meaningZh": "刷牙",
+          "partOfSpeech": "phrase"
+        },
+        {
+          "word": "get ready for bed",
+          "meaningZh": "準備上床睡覺",
+          "partOfSpeech": "phrase"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### 4.2 AI／系統對話回應強制四段結構
+
+每次對話回應物件固定包含以下欄位，缺一不可：
+- `replyEn`：英文回覆
+- `replyZh`：中文翻譯
+- `exampleEn` / `exampleZh`：延伸例句（英／中）
+- `vocab`：重點單字解析陣列（`word`、`meaningZh`、`partOfSpeech`）
+
+---
+
+## 區塊五：工作日誌與版本紀錄
+
+| 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
+| :--- | :--- | :--- | :--- |
+| `#001（第001版）` | `2026/11/29 14:10` | `PENDING_COMMIT` | 新專案初始化：建立 `.gitignore`、雙檔同步開發規範（`GEMINI.md`、`PROJECT_ARCHITECTURE.md`）、高對比深色 RWD 主介面（`index.html`、`style.css`）、動態情境庫（`scenarios.js`）與語音對話／字卡／耳機輪播／YouTube 匯入核心引擎（`app.js`）。 |

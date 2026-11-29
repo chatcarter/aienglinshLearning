@@ -1,0 +1,21 @@
+# Backup & Local Snapshot
+_backup/
+
+# Environment & Secrets
+.env
+.env.*
+*.local
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs & Temp
+*.log
+tmp/
+temp/
