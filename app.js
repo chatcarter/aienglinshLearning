@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第010版",
-    updatedAt: "2026/11/29 17:38"
+    version: "第011版",
+    updatedAt: "2026/11/29 17:58"
   };
 
   const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
@@ -144,6 +144,8 @@
 
     // v009 Unified Console Sub-Mode & Native <audio loop> Lock-Screen Player
     consoleMode: "alt", // "alt" | "dialog" | "carousel"
+    isFollowFullscreen: false,
+    savedFollowScrollY: 0,
     lockscreen: {
       isBuilding: false,
       buildSessionId: 0,
@@ -921,6 +923,75 @@
     }
   }
 
+  function tokenizeKaraokeContainer(containerEl, text) {
+    if (!containerEl) return [];
+    const content = String(text || "");
+    containerEl.innerHTML = "";
+    if (!content) return [];
+
+    const parts = content.match(/\S+|\s+/g) || [content];
+    const tokens = [];
+    let charCursor = 0;
+
+    parts.forEach(function (part) {
+      const start = charCursor;
+      const end = charCursor + part.length;
+      charCursor = end;
+      if (/^\s+$/.test(part)) {
+        containerEl.appendChild(document.createTextNode(part));
+      } else {
+        const span = document.createElement("span");
+        span.className = "tts-word-token";
+        span.dataset.wordIdx = String(tokens.length);
+        span.textContent = part;
+        containerEl.appendChild(span);
+        tokens.push({
+          index: tokens.length,
+          text: part,
+          start: start,
+          end: end,
+          el: span
+        });
+      }
+    });
+    return tokens;
+  }
+
+  function setKaraokeActiveIdx(tokens, activeIdx, markAllSpoken) {
+    if (!Array.isArray(tokens) || tokens.length === 0) return;
+    tokens.forEach(function (tok, idx) {
+      if (!tok.el) return;
+      if (markAllSpoken) {
+        tok.el.classList.remove("is-active");
+        tok.el.classList.add("is-spoken");
+        return;
+      }
+      tok.el.classList.toggle("is-active", idx === activeIdx);
+      tok.el.classList.toggle("is-spoken", idx < activeIdx);
+    });
+  }
+
+  function buildKaraokeSchedule(tokens, rate) {
+    if (!tokens.length) return { totalMs: 0, marks: [] };
+    const safeRate = Math.max(0.55, Math.min(1.6, Number(rate) || 0.95));
+    const weights = tokens.map(function (t) {
+      const clean = t.text.replace(/[^a-zA-Z]/g, "");
+      const vowelClusters = clean ? (clean.match(/[aeiouyAEIOUY]+/g) || []).length : 1;
+      return Math.max(2.2, clean.length * 0.7 + Math.max(1, vowelClusters) * 1.45);
+    });
+    const sumW = weights.reduce(function (acc, w) {
+      return acc + w;
+    }, 0);
+    const totalMs = Math.max(420, (sumW * 58) / safeRate);
+    let accMs = 0;
+    const marks = weights.map(function (w) {
+      const startMs = accMs;
+      accMs += (w / sumW) * totalMs;
+      return startMs;
+    });
+    return { totalMs: totalMs, marks: marks };
+  }
+
   function speakText(text, lang, optionsOrRate) {
     return new Promise(function (resolve) {
       const content = String(text || "").trim();
@@ -942,6 +1013,15 @@
         ? state.settings.zhRate || 1.1
         : state.settings.enRate || 0.95;
 
+      const karaokeTokens = opts.karaokeTarget
+        ? tokenizeKaraokeContainer(opts.karaokeTarget, content)
+        : null;
+      const highlightEl = opts.highlightEl || null;
+      const highlightClass = opts.highlightClass || "is-zh-active";
+      if (highlightEl) {
+        highlightEl.classList.add(highlightClass);
+      }
+
       try {
         const utterance = new SpeechSynthesisUtterance(content);
         utterance.lang = lang || "en-US";
@@ -954,6 +1034,10 @@
 
         let settled = false;
         let keepAliveTimer = null;
+        let karaokeTimer = null;
+        let boundaryFired = false;
+        const startTimeMs = Date.now();
+
         const finish = function (fromWatchdog) {
           if (settled) return;
           settled = true;
@@ -962,12 +1046,61 @@
             clearInterval(keepAliveTimer);
             keepAliveTimer = null;
           }
+          if (karaokeTimer) {
+            clearInterval(karaokeTimer);
+            karaokeTimer = null;
+          }
+          if (karaokeTokens && karaokeTokens.length > 0) {
+            setKaraokeActiveIdx(karaokeTokens, karaokeTokens.length, true);
+          }
+          if (highlightEl) {
+            highlightEl.classList.remove(highlightClass);
+          }
           state.lastAudioProgressAt = Date.now();
           if (fromWatchdog === true) {
             stopAllSpeech();
           }
           resolve();
         };
+
+        if (karaokeTokens && karaokeTokens.length > 0) {
+          setKaraokeActiveIdx(karaokeTokens, 0, false);
+          const schedule = buildKaraokeSchedule(karaokeTokens, utterance.rate);
+
+          utterance.onboundary = function (ev) {
+            if (settled) return;
+            if (ev && ev.name && ev.name !== "word") return;
+            boundaryFired = true;
+            const ci = typeof ev.charIndex === "number" ? ev.charIndex : 0;
+            let matchedIdx = 0;
+            for (let i = 0; i < karaokeTokens.length; i += 1) {
+              if (ci >= karaokeTokens[i].start) {
+                matchedIdx = i;
+              } else {
+                break;
+              }
+            }
+            setKaraokeActiveIdx(karaokeTokens, matchedIdx, false);
+          };
+
+          // Proportional fallback for mobile WebViews/Safari that omit onboundary
+          karaokeTimer = setInterval(function () {
+            if (settled || boundaryFired) return;
+            try {
+              if (window.speechSynthesis.paused) return;
+            } catch (_) {}
+            const elapsed = Date.now() - startTimeMs;
+            let idx = 0;
+            for (let i = 0; i < schedule.marks.length; i += 1) {
+              if (elapsed >= schedule.marks[i]) {
+                idx = i;
+              } else {
+                break;
+              }
+            }
+            setKaraokeActiveIdx(karaokeTokens, idx, false);
+          }, 45);
+        }
 
         // Safety watchdog in case mobile WebView/browser drops onend
         const estimatedMs = Math.max(4500, Math.min(22000, content.length * 165));
@@ -996,6 +1129,7 @@
         }
         window.speechSynthesis.speak(utterance);
       } catch (_) {
+        if (highlightEl) highlightEl.classList.remove(highlightClass);
         resolve();
       }
     });
@@ -2112,16 +2246,15 @@
     if (item) {
       $("playerTrackCounter").textContent = "第 " + (idx + 1) + " / " + q.length + " 題";
       $("playerTrackScenario").textContent = item._scenarioTitle || "學習題庫";
-      $("playerNowWord").textContent = item.word;
-      $("playerNowMeaning").textContent = item.meaningZh;
-      $("playerNowExample").textContent = item.exampleEn + " — " + item.exampleZh;
     } else {
       $("playerTrackCounter").textContent = "第 0 / 0 題";
       $("playerTrackScenario").textContent = "題庫為空";
-      $("playerNowWord").textContent = "目前所選題庫沒有題目";
-      $("playerNowMeaning").textContent = "請切換題庫來源或先收藏單字";
-      $("playerNowExample").textContent = "";
     }
+
+    if (state.consoleMode === "carousel") {
+      syncFollowStageForCurrentMode();
+    }
+    syncFollowTransportUI();
 
     const queueEl = $("playerQueueList");
     queueEl.innerHTML = "";
@@ -2192,35 +2325,65 @@
 
     // Step 0: 英文單字
     setPipelineStage(0);
-    await speakText(item.word, "en-US");
+    if ($("followPhaseBadge") && state.consoleMode === "carousel") {
+      $("followPhaseBadge").textContent = "1. 英文單字";
+    }
+    await speakText(item.word, "en-US", {
+      karaokeTarget: state.consoleMode === "carousel" ? $("followWordTokens") : null
+    });
     if (!isStillActive()) return;
 
     // Step 1: 停頓
     setPipelineStage(1);
+    if ($("followPhaseBadge") && state.consoleMode === "carousel") {
+      $("followPhaseBadge").textContent = "2. 思考停頓";
+    }
     const okPause = await delayWithSession(state.settings.pauseMs || 1500, session);
     if (!okPause) return;
 
     // Step 2: 英文單字複誦
     setPipelineStage(2);
-    await speakText(item.word, "en-US");
+    if ($("followPhaseBadge") && state.consoleMode === "carousel") {
+      $("followPhaseBadge").textContent = "3. 英文複誦";
+    }
+    await speakText(item.word, "en-US", {
+      karaokeTarget: state.consoleMode === "carousel" ? $("followWordTokens") : null
+    });
     if (!isStillActive()) return;
     if (!(await delayWithSession(450, session))) return;
 
     // Step 3: 中文意思
     setPipelineStage(3);
-    await speakText(item.meaningZh, "zh-TW");
+    if ($("followPhaseBadge") && state.consoleMode === "carousel") {
+      $("followPhaseBadge").textContent = "4. 中文意思";
+    }
+    await speakText(item.meaningZh, "zh-TW", {
+      highlightEl: state.consoleMode === "carousel" ? $("followWordZh") : null,
+      highlightClass: "is-zh-active"
+    });
     if (!isStillActive()) return;
     if (!(await delayWithSession(500, session))) return;
 
     // Step 4: 英文例句
     setPipelineStage(4);
-    await speakText(item.exampleEn, "en-US");
+    if ($("followPhaseBadge") && state.consoleMode === "carousel") {
+      $("followPhaseBadge").textContent = "5. 英文例句";
+    }
+    await speakText(item.exampleEn, "en-US", {
+      karaokeTarget: state.consoleMode === "carousel" ? $("followEnText") : null
+    });
     if (!isStillActive()) return;
     if (!(await delayWithSession(450, session))) return;
 
     // Step 5: 例句中文翻譯
     setPipelineStage(5);
-    await speakText(item.exampleZh, "zh-TW");
+    if ($("followPhaseBadge") && state.consoleMode === "carousel") {
+      $("followPhaseBadge").textContent = "6. 例句翻譯";
+    }
+    await speakText(item.exampleZh, "zh-TW", {
+      highlightEl: state.consoleMode === "carousel" ? $("followZhBlock") : null,
+      highlightClass: "is-zh-active"
+    });
     if (!isStillActive()) return;
 
     // Pause before advancing to next question
@@ -4048,6 +4211,206 @@
     if ($("consoleTabCarouselBtn")) {
       $("consoleTabCarouselBtn").className = "btn btn-sm " + (mode === "carousel" ? "btn-cyan" : "btn-outline");
     }
+    syncFollowStageForCurrentMode();
+    syncFollowTransportUI();
+  }
+
+  function renderLiveFollowStage(opts) {
+    const box = $("liveFollowBox");
+    if (!box || !opts) return;
+
+    const modeLabels = {
+      alt: "📖 單字＋例句交替",
+      dialog: "🎭 20句 A/B 配對",
+      carousel: "♾️ 全題庫混排"
+    };
+    if ($("followModeBadge")) {
+      $("followModeBadge").textContent = modeLabels[opts.mode] || "🎧 同步跟讀";
+    }
+    if ($("followProgressBadge") && opts.progressText) {
+      $("followProgressBadge").textContent = opts.progressText;
+    }
+    if ($("followPhaseBadge") && opts.phaseText) {
+      $("followPhaseBadge").textContent = opts.phaseText;
+    }
+
+    const ctxRow = $("followContextRow");
+    const speakerTag = $("followSpeakerTag");
+    const enEl = $("followEnText");
+    const zhEl = $("followZhText");
+    const tipBlock = $("followTipBlock");
+    const tipText = $("followTipText");
+
+    if (opts.type === "dialog" && opts.line) {
+      if (ctxRow) ctxRow.hidden = true;
+      if (speakerTag) {
+        speakerTag.hidden = false;
+        speakerTag.textContent = "角色 " + opts.line.speaker;
+        speakerTag.className = "follow-speaker-tag" + (opts.line.speaker === "B" ? " is-b" : "");
+      }
+      if (enEl) {
+        tokenizeKaraokeContainer(enEl, opts.line.en || "");
+      }
+      if (zhEl) {
+        zhEl.textContent = opts.line.zh || "";
+      }
+      const tipStr = opts.shortTip || opts.line.shortTip || "";
+      if (tipBlock && tipText) {
+        tipBlock.hidden = !tipStr;
+        tipText.textContent = tipStr;
+      }
+    } else if (opts.type === "card" && opts.item) {
+      if (speakerTag) speakerTag.hidden = true;
+      if (ctxRow) ctxRow.hidden = false;
+      if ($("followWordTokens")) {
+        tokenizeKaraokeContainer($("followWordTokens"), opts.item.word || "");
+      }
+      if ($("followPhonetic")) {
+        $("followPhonetic").textContent = opts.item.phonetic || "";
+      }
+      if ($("followWordZh")) {
+        $("followWordZh").textContent = opts.item.meaningZh || "";
+      }
+      if (enEl) {
+        tokenizeKaraokeContainer(enEl, opts.item.exampleEn || opts.item.word || "");
+      }
+      if (zhEl) {
+        zhEl.textContent = opts.item.exampleZh || opts.item.meaningZh || "";
+      }
+      const noteStr = opts.item.note || "";
+      if (tipBlock && tipText) {
+        tipBlock.hidden = !noteStr;
+        tipText.textContent = noteStr;
+      }
+    } else {
+      if (ctxRow) ctxRow.hidden = true;
+      if (speakerTag) speakerTag.hidden = true;
+      if (enEl) enEl.textContent = opts.emptyTitle || "目前範圍沒有題目";
+      if (zhEl) zhEl.textContent = opts.emptySub || "請先選擇其他情境或生成 20 句對話";
+      if (tipBlock) tipBlock.hidden = true;
+    }
+  }
+
+  function syncFollowStageForCurrentMode() {
+    const mode = state.consoleMode || "alt";
+    if (mode === "dialog") {
+      const active = getActiveScenario();
+      const lines = active && active.dialog && Array.isArray(active.dialog.lines) ? active.dialog.lines : [];
+      if (!lines.length) {
+        renderLiveFollowStage({
+          mode: "dialog",
+          type: "empty",
+          progressText: "0 / 0 句",
+          phaseText: "尚未生成對話",
+          emptyTitle: "尚未建立 20 句 A/B 對話",
+          emptySub: "請點擊下方「✨ 一鍵生成 20 句 A/B 對話」即可開始雙語跟讀"
+        });
+        return;
+      }
+      const lineIdx = Math.min(Math.max(0, state.dialogPlayer.currentIndex), lines.length - 1);
+      const line = lines[lineIdx];
+      renderLiveFollowStage({
+        mode: "dialog",
+        type: "dialog",
+        line: line,
+        progressText: "第 " + (lineIdx + 1) + " / " + lines.length + " 句",
+        phaseText: state.dialogPlayer.status === "playing" ? state.dialogPlayer.phaseText : "準備就緒"
+      });
+      return;
+    }
+
+    if (mode === "carousel") {
+      const q = state.player.queue;
+      const idx = Math.min(Math.max(0, state.player.currentIndex), Math.max(0, q.length - 1));
+      const item = q[idx];
+      if (!item) {
+        renderLiveFollowStage({
+          mode: "carousel",
+          type: "empty",
+          progressText: "第 0 / 0 題",
+          phaseText: "題庫為空"
+        });
+        return;
+      }
+      renderLiveFollowStage({
+        mode: "carousel",
+        type: "card",
+        item: item,
+        progressText: "第 " + (idx + 1) + " / " + q.length + " 題",
+        phaseText: state.player.status === "playing" ? "耳機輪播中" : "準備就緒"
+      });
+      return;
+    }
+
+    const q = state.altLoop.queue.length ? state.altLoop.queue : buildAltLoopQueue();
+    const idx = Math.min(Math.max(0, state.altLoop.currentIndex), Math.max(0, q.length - 1));
+    const item = q[idx];
+    if (!item) {
+      renderLiveFollowStage({
+        mode: "alt",
+        type: "empty",
+        progressText: "第 0 / 0 題",
+        phaseText: "待機中"
+      });
+      return;
+    }
+    renderLiveFollowStage({
+      mode: "alt",
+      type: "card",
+      item: item,
+      progressText: "第 " + (idx + 1) + " / " + q.length + " 題",
+      phaseText: state.altLoop.status === "playing" ? ($("altStageText") ? $("altStageText").textContent : "播放中") : "準備就緒"
+    });
+  }
+
+  function syncFollowTransportUI() {
+    const btn = $("followPlayPauseBtn");
+    if (!btn) return;
+    const mode = state.consoleMode || "alt";
+    const status =
+      mode === "dialog"
+        ? state.dialogPlayer.status
+        : mode === "carousel"
+        ? state.player.status
+        : state.altLoop.status;
+    if (status === "playing") {
+      btn.textContent = "⏸ 暫停";
+      btn.className = "btn btn-amber btn-sm";
+    } else if (status === "paused") {
+      btn.textContent = "▶ 繼續";
+      btn.className = "btn btn-green btn-sm";
+    } else {
+      btn.textContent = "▶ 開始播放";
+      btn.className = "btn btn-green btn-sm";
+    }
+  }
+
+  function toggleFollowFullscreen(forceState) {
+    const box = $("liveFollowBox");
+    const btn = $("followFullscreenBtn");
+    if (!box || !btn) return;
+
+    const next = typeof forceState === "boolean" ? forceState : !state.isFollowFullscreen;
+    if (next === state.isFollowFullscreen) return;
+
+    if (next) {
+      state.savedFollowScrollY = window.scrollY || window.pageYOffset || 0;
+      state.isFollowFullscreen = true;
+      box.classList.add("is-fullscreen");
+      document.body.style.overflow = "hidden";
+      btn.textContent = "🗕 縮小回復";
+      btn.title = "退出全螢幕並返回原位置 (Esc)";
+    } else {
+      state.isFollowFullscreen = false;
+      box.classList.remove("is-fullscreen");
+      document.body.style.overflow = "";
+      btn.textContent = "⛶ 全螢幕練習";
+      btn.title = "展開全螢幕大字跟讀（手機與桌面皆適用）";
+      try {
+        window.scrollTo(0, state.savedFollowScrollY || 0);
+      } catch (_) {}
+    }
+    syncFollowTransportUI();
   }
 
   function buildAltLoopQueue() {
@@ -4116,14 +4479,18 @@
     const item = q[state.altLoop.currentIndex];
     if (state.altLoop.status === "idle") {
       $("altNowText").textContent = item
-        ? "共 " + q.length + " 題待播｜第一題：" + item.word + "（" + item.meaningZh + "）"
+        ? "共 " + q.length + " 題待播（目前第 " + (state.altLoop.currentIndex + 1) + " 題）"
         : "目前範圍沒有題目";
       $("altStageText").textContent = "準備就緒";
     } else if (item) {
       $("altNowText").textContent =
-        "第 " + (state.altLoop.currentIndex + 1) + "/" + q.length + " 題：" + item.word + " — " + item.meaningZh;
+        "第 " + (state.altLoop.currentIndex + 1) + " / " + q.length + " 題播放中";
     }
 
+    if (state.consoleMode === "alt") {
+      syncFollowStageForCurrentMode();
+    }
+    syncFollowTransportUI();
     renderFlashcardSection();
     updateMiniPlayerBar();
   }
@@ -4157,10 +4524,36 @@
     };
 
     const stages = [
-      { label: "1. 英文單字", text: item.word, lang: "en-US", times: state.altLoop.wordRepeat },
-      { label: "2. 單字中文", text: item.meaningZh, lang: "zh-TW", times: state.altLoop.meaningRepeat },
-      { label: "3. 英文例句", text: item.exampleEn, lang: "en-US", times: state.altLoop.exampleRepeat },
-      { label: "4. 例句中文", text: item.exampleZh, lang: "zh-TW", times: state.altLoop.exampleZhRepeat }
+      {
+        label: "1. 英文單字",
+        text: item.word,
+        lang: "en-US",
+        times: state.altLoop.wordRepeat,
+        karaokeId: "followWordTokens"
+      },
+      {
+        label: "2. 單字中文",
+        text: item.meaningZh,
+        lang: "zh-TW",
+        times: state.altLoop.meaningRepeat,
+        highlightId: "followWordZh",
+        highlightClass: "is-zh-active"
+      },
+      {
+        label: "3. 英文例句",
+        text: item.exampleEn,
+        lang: "en-US",
+        times: state.altLoop.exampleRepeat,
+        karaokeId: "followEnText"
+      },
+      {
+        label: "4. 例句中文",
+        text: item.exampleZh,
+        lang: "zh-TW",
+        times: state.altLoop.exampleZhRepeat,
+        highlightId: "followZhBlock",
+        highlightClass: "is-zh-active"
+      }
     ];
 
     for (let s = 0; s < stages.length; s += 1) {
@@ -4169,9 +4562,21 @@
 
       for (let r = 1; r <= st.times; r += 1) {
         if (!isAlive()) return;
-        $("altStageText").textContent = st.label + " (" + r + "/" + st.times + ")";
+        const stageText = st.label + " (" + r + "/" + st.times + ")";
+        $("altStageText").textContent = stageText;
+        if ($("followPhaseBadge") && state.consoleMode === "alt") {
+          $("followPhaseBadge").textContent = stageText;
+        }
         updateMiniPlayerBar();
-        await speakText(st.text, st.lang);
+        const speakOpts = {};
+        if (state.consoleMode === "alt") {
+          if (st.karaokeId && $(st.karaokeId)) speakOpts.karaokeTarget = $(st.karaokeId);
+          if (st.highlightId && $(st.highlightId)) {
+            speakOpts.highlightEl = $(st.highlightId);
+            speakOpts.highlightClass = st.highlightClass;
+          }
+        }
+        await speakText(st.text, st.lang, speakOpts);
         if (!isAlive()) return;
         if (r < st.times) {
           if (!(await delayAltWithSession(450, session))) return;
@@ -4315,14 +4720,18 @@
       Math.max(0, totalRounds - 1)
     );
     const lineA = lines[activeRound * 2];
-    const lineB = lines[activeRound * 2 + 1];
     progBadge.textContent = "第 " + (activeRound + 1) + " / " + totalRounds + " 組";
     if (phaseBadge) {
       phaseBadge.textContent = state.dialogPlayer.status === "playing" ? state.dialogPlayer.phaseText : "待機中";
     }
     nowText.textContent = lineA
-      ? "[A] " + lineA.en + (lineB ? " ⇄ [B] " + lineB.en : "")
+      ? "第 " + (activeRound + 1) + " 組 A/B 一問一答（共 " + lines.length + " 句）"
       : "";
+
+    if (state.consoleMode === "dialog") {
+      syncFollowStageForCurrentMode();
+    }
+    syncFollowTransportUI();
 
     listEl.innerHTML = "";
     lines.forEach(function (line, lineIdx) {
@@ -4475,16 +4884,37 @@
     const mode = state.dialogPlayer.mode;
     const enRate = state.settings.enRate || 0.95;
     const zhRate = state.settings.zhRate || 1.1;
+    const pairTip = state.dialogPlayer.shortTipEnabled ? buildPairShortTip(lineA, lineB) : "";
+
+    const showDialogLineOnStage = function (targetLine, lineOffset, phaseLabel) {
+      if (state.consoleMode !== "dialog" || !targetLine) return;
+      renderLiveFollowStage({
+        mode: "dialog",
+        type: "dialog",
+        line: targetLine,
+        shortTip: pairTip || targetLine.shortTip || "",
+        progressText: "第 " + (roundIdx * 2 + lineOffset + 1) + " / " + lines.length + " 句（第 " + (roundIdx + 1) + "/" + totalRounds + " 組）",
+        phaseText: phaseLabel
+      });
+    };
 
     const speakPairEnglish = async function (passNum) {
-      updateDialogPhase("英文對話第 " + passNum + " 遍");
-      await speakText(lineA.en, "en-US", { rate: enRate, pitch: 1.06 });
+      const pLabel = "英文對話第 " + passNum + " 遍";
+      updateDialogPhase(pLabel);
+      showDialogLineOnStage(lineA, 0, pLabel);
+      await speakText(lineA.en, "en-US", {
+        rate: enRate,
+        pitch: 1.06,
+        karaokeTarget: state.consoleMode === "dialog" ? $("followEnText") : null
+      });
       if (!isAlive()) return false;
       if (lineB) {
         if (!(await delayDialogWithSession(320, session))) return false;
+        showDialogLineOnStage(lineB, 1, pLabel);
         await speakText(lineB.en, "en-US", {
           rate: Math.max(0.7, enRate * 0.98),
-          pitch: 0.94
+          pitch: 0.94,
+          karaokeTarget: state.consoleMode === "dialog" ? $("followEnText") : null
         });
         if (!isAlive()) return false;
       }
@@ -4504,23 +4934,40 @@
     if (mode !== "en") {
       if (!(await delayDialogWithSession(480, session))) return;
       updateDialogPhase("中文意思翻譯");
-      await speakText(lineA.zh, "zh-TW", { rate: zhRate, pitch: 1.04 });
+      showDialogLineOnStage(lineA, 0, "中文意思翻譯");
+      await speakText(lineA.zh, "zh-TW", {
+        rate: zhRate,
+        pitch: 1.04,
+        highlightEl: state.consoleMode === "dialog" ? $("followZhBlock") : null,
+        highlightClass: "is-zh-active"
+      });
       if (!isAlive()) return;
       if (lineB) {
         if (!(await delayDialogWithSession(300, session))) return;
-        await speakText(lineB.zh, "zh-TW", { rate: zhRate, pitch: 0.96 });
+        showDialogLineOnStage(lineB, 1, "中文意思翻譯");
+        await speakText(lineB.zh, "zh-TW", {
+          rate: zhRate,
+          pitch: 0.96,
+          highlightEl: state.consoleMode === "dialog" ? $("followZhBlock") : null,
+          highlightClass: "is-zh-active"
+        });
         if (!isAlive()) return;
       }
 
       // 4. 極簡解析語音（25~35字精煉重點）
-      if (state.dialogPlayer.shortTipEnabled) {
-        const pairTip = buildPairShortTip(lineA, lineB);
-        if (pairTip) {
-          if (!(await delayDialogWithSession(420, session))) return;
-          updateDialogPhase("極簡重點解析");
-          await speakText(pairTip, "zh-TW", { rate: zhRate, pitch: 1.0 });
-          if (!isAlive()) return;
+      if (state.dialogPlayer.shortTipEnabled && pairTip) {
+        if (!(await delayDialogWithSession(420, session))) return;
+        updateDialogPhase("極簡重點解析");
+        if ($("followPhaseBadge") && state.consoleMode === "dialog") {
+          $("followPhaseBadge").textContent = "💡 極簡重點解析";
         }
+        await speakText(pairTip, "zh-TW", {
+          rate: zhRate,
+          pitch: 1.0,
+          highlightEl: state.consoleMode === "dialog" ? $("followTipBlock") : null,
+          highlightClass: "is-tip-active"
+        });
+        if (!isAlive()) return;
       }
     }
 
@@ -4691,7 +5138,7 @@
         if (steps.length > 0) {
           chaptersInput.push({
             title: "第 " + (r + 1) + " 組 · " + lineA.en,
-            subtitle: lineB ? lineB.en : lineA.zh,
+            subtitle: [lineA.zh, lineB ? lineB.zh : ""].filter(Boolean).join(" / "),
             steps: steps
           });
         }
@@ -4714,9 +5161,10 @@
         if (item.exampleEn) pushStepChunks(steps, item.exampleEn, "en-US", 450);
         if (item.exampleZh) pushStepChunks(steps, item.exampleZh, "zh-TW", 900);
         if (steps.length > 0) {
+          const zhSummary = [item.meaningZh, item.exampleZh].filter(Boolean).join(" · ");
           chaptersInput.push({
             title: item.word,
-            subtitle: item.meaningZh || item.exampleZh || "",
+            subtitle: zhSummary,
             steps: steps
           });
         }
@@ -4743,9 +5191,10 @@
           }
         });
         if (steps.length > 0) {
+          const zhSummary = [item.meaningZh, item.exampleZh].filter(Boolean).join(" · ");
           chaptersInput.push({
             title: item.word,
-            subtitle: item.meaningZh || item.exampleZh || "",
+            subtitle: zhSummary,
             steps: steps
           });
         }
@@ -4928,12 +5377,6 @@
     if (changed || forceRender) {
       if ($("lockscreenNowBadge")) {
         $("lockscreenNowBadge").textContent = "第 " + (foundIdx + 1) + " / " + chapters.length + " 段";
-      }
-      if ($("lockscreenNowTitle")) {
-        $("lockscreenNowTitle").textContent = ch.title;
-      }
-      if ($("lockscreenNowSub")) {
-        $("lockscreenNowSub").textContent = ch.subtitle || "循環播放中";
       }
       const listEl = $("lockscreenChaptersList");
       if (listEl) {
@@ -5479,6 +5922,49 @@
         switchHearingConsoleTab("carousel");
       });
     }
+
+    // v011 Unified Bilingual Follow Stage & Fullscreen Toggle Events
+    if ($("followFullscreenBtn")) {
+      $("followFullscreenBtn").addEventListener("click", function () {
+        toggleFollowFullscreen();
+      });
+    }
+    if ($("followPlayPauseBtn")) {
+      $("followPlayPauseBtn").addEventListener("click", function () {
+        const mode = state.consoleMode || "alt";
+        if (mode === "dialog") {
+          if (state.dialogPlayer.status === "playing") pauseDialogPlayer();
+          else startDialogPlayer();
+        } else if (mode === "carousel") {
+          if (state.player.status === "playing") pauseCarouselPlayer();
+          else startCarouselPlayer();
+        } else {
+          if (state.altLoop.status === "playing") pauseAltLoop();
+          else startAltLoop();
+        }
+      });
+    }
+    if ($("followPrevBtn")) {
+      $("followPrevBtn").addEventListener("click", function () {
+        const mode = state.consoleMode || "alt";
+        if (mode === "dialog") prevDialogLine();
+        else if (mode === "carousel") prevCarouselTrack();
+        else prevAltLoop();
+      });
+    }
+    if ($("followNextBtn")) {
+      $("followNextBtn").addEventListener("click", function () {
+        const mode = state.consoleMode || "alt";
+        if (mode === "dialog") nextDialogLine();
+        else if (mode === "carousel") nextCarouselTrack();
+        else nextAltLoop();
+      });
+    }
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && state.isFollowFullscreen) {
+        toggleFollowFullscreen(false);
+      }
+    });
 
     // v009 Lock-Screen Background Native <audio loop> Player Events
     if ($("prepareLockscreenBtn")) {

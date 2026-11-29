@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
-> **版號標記**：`第010版`  
-> **最後更新**：`2026/11/29 17:38`  
+> **版號標記**：`第011版`  
+> **最後更新**：`2026/11/29 17:58`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -12,13 +12,13 @@
 2. **專案定位**：跨平台（手機直向／橫向、平板、桌面瀏覽器）免安裝純前端響應式 Web App，聚焦「真實生活情境英語對話、雙語字卡記憶、耳機無間斷語音輪播、YouTube 教學影片解析匯入」。
 3. **視覺與使用體驗規範**：
    - **高對比深色科技風格**：主背景 `#383838`（深石板灰），搭配卡片層次 `#2B2B2B` / `#424242`、亮青 `#00E5FF`、翠綠 `#2ED573`、琥珀金 `#FF9F43` 與純白 `#FFFFFF` 文字，確保戶外與夜間學習清晰不刺眼。
-   - **版號浮水印（深層強制更新穿透按鈕）**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`<button type="button" id="versionWatermark">`（`第010版 YYYY/MM/DD HH:mm`），須與本文件區塊五最新紀錄一致；點擊後先透過 `fetch('./index.html?nocache=' + Date.now(), { cache: 'no-store' })` 解析遠端最新版號與時間，再清除 `Cache Storage` 與解除 Service Worker（完整保留 `localStorage` 設定與雲端狀態），並以 `?_v=<timestamp>&ver=<version>` 強制重載使 `index.html` 動態帶入版號查詢參數載入 `style.css` / `scenarios.js` / `app.js` 穿透手機端快取；若遠端版號仍與目前相同亦顯示友善提示。
+   - **版號浮水印（深層強制更新穿透按鈕）**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`<button type="button" id="versionWatermark">`（`第011版 YYYY/MM/DD HH:mm`），須與本文件區塊五最新紀錄一致；點擊後先透過 `fetch('./index.html?nocache=' + Date.now(), { cache: 'no-store' })` 解析遠端最新版號與時間，再清除 `Cache Storage` 與解除 Service Worker（完整保留 `localStorage` 設定與雲端狀態），並以 `?_v=<timestamp>&ver=<version>` 強制重載使 `index.html` 動態帶入版號查詢參數載入 `style.css` / `scenarios.js` / `app.js` 穿透手機端快取；若遠端版號仍與目前相同亦顯示友善提示。
    - **防背景縮放鎖定**：透過 Viewport `user-scalable=no`、CSS `touch-action: pan-y` / `manipulation` 與 JS 多點觸控／手勢／雙擊放大攔截，確保行動裝置操作時不誤觸背景縮放跑版。
 4. **核心功能模組**：
    - **情境選擇與擴充面板 ＋ 雲端雙向同步（[GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt)）**：精簡前排按鈕（`📷 場景拍攝`、`📖 情境故事／AI 共創` 與 `⋯ 管理` 選單），預設串接 `DEFAULT_GAS_URL`（Google Apps Script v009 中繼與 Google Sheets `Scenarios`／`Cards`／`Dialogs` 三表，含 `storyBriefJson` 第 7 欄、完整 `dialogs` 同步與 `ttsBatch` 批次語音合成），支援內建情境雲端合併、跨裝置刪除對齊與 `60` 秒 `AbortController` 逾時防護。
    - **「📷 場景拍攝」故事優先（Story-First）兩步驟多模態模組**：頂部置頂（`position: sticky`）固定 `44x44px` 右上角 `✕` 關閉鈕（隨時中止相機與麥克風串流、清空暫存並返回主頁），保留 `enumerateDevices()` 廣角多鏡頭切換、`object-fit: contain`、中央十字準星、拍後 `1.2` 秒原位確認與拇指好按快門區；拍後先進入「📖 分析情境故事與需求（`analyzeSceneStory`）」檢視／編輯／語音微調故事脈絡並勾選是否同步生成 20 句對話，定案後再依故事生成 `10 / 20 / 30 / 50` 組雙語字卡（亦保留 `⚡ 直接生成字卡` 捷徑）。
    - **「📖 情境故事與 AI 擴充工作台」**：整合既有情境故事摘要（`storyBrief`）、歷次補充時間軸與語音輸入，支援一鍵「➕ 依新敘述追加新字卡」（不重複追加，GAS `expandScenarioStory`）、「🎭 依最新故事重寫 20 句對話」，並完整保留 `scenarioDiscuss` 多輪討論與定案引擎。
-   - **「🎧 耳機聽力控制台」（整合單字例句交替 ＋ A/B 配對對話 ＋ 全題庫混排 ＋ 🔒 原生 `<audio loop>` 鎖屏播放器）**：集中於 Tab 3（`#panel-player`），採用頂部大播放鍵＋可摺疊細部設定（高自然度發音人、試聽、獨立英／中雙語速 `0.7x–1.3x`／`0.8x–1.5x`、4 段獨立念幾次、`25–35` 字 `shortTip` 極簡解析），完整修正手機窄螢幕 `min-width: 0` / `box-sizing: border-box` 防右側溢出；並提供 **「🔒 準備鎖屏播放」** 一鍵呼叫 GAS `ttsBatch`、透過 `AudioContext.decodeAudioData()` 在記憶體組裝單一連續 WAV `Blob URL` 掛載於本頁原生 `<audio controls loop playsinline>`，支援 `0.8x / 1.0x / 1.15x / 1.3x` 倍速、章節時間軸高亮跳轉、`MediaSession`（含 `setPositionState`）與 `URL.revokeObjectURL` 釋放記憶體，突破手機關螢幕斷音限制。
+   - **「🎧 耳機聽力控制台」（雙語同步跟讀方框 × 逐字亮燈 × CSS 全螢幕 × 🔒 原生 `<audio loop>` 鎖屏播放器）**：集中於 Tab 3（`#panel-player`），整合「單字＋例句交替」、「20句 A/B 配對」、「全題庫混排」三模式之統一**雙語同步跟讀方框（`#liveFollowBox`）**（消除重複英文顯示，並支援右下角 `⛶ 全螢幕練習 / 🗕 縮小回復` 純 CSS 全螢幕大字聚焦模式與底部快捷控制）；朗讀英文時以 `<span class="tts-word-token">` 搭配 `SpeechSynthesisUtterance.onboundary`（含依語速與音節權重計算之跨瀏覽器計時備援）實現卡拉 OK 逐字亮燈、朗讀中文時高亮中文區塊；另提供 **「🔒 準備鎖屏播放」** 呼叫 GAS `ttsBatch` 組裝 24kHz WAV `Blob URL` 掛載 `<audio controls loop playsinline>`，去除上方冗余預覽並於章節列表顯示簡潔中文翻譯以維持省電穩定。
    - **雙語互動對話區、標準雙語字卡（含重複發音與快速切換網格）與 YouTube 解析匯入**：完整保留並與雲端雙向同步。
 
 ---
@@ -127,6 +127,7 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
+| `#011（第011版）` | `2026/11/29 17:58` | `PENDING_COMMIT` | **雙語同步跟讀方框 × 逐字亮燈卡拉 OK × CSS 全螢幕模式 × 鎖屏介面輕量化**：(1) 於「🎧 耳機聽力」整併去除重複英文區塊，建立單一跨三模式共用之 **「雙語同步跟讀方框」**（`#liveFollowBox`），同步並列單字／音標／中文、英文句子／中文翻譯與 `shortTip`；(2) 新增 `tokenizeKaraokeContainer()` 與 `speakText()` 逐字亮燈引擎，優先監聽 `SpeechSynthesisUtterance.onboundary`（`name === 'word'`），並為不支援該事件之手機瀏覽器內建依語速與音節長度之計時器備援推進，朗讀中文與重點時亦同步高亮對應區塊；(3) 跟讀方框右下角新增 **`⛶ 全螢幕練習 / 🗕 縮小回復`** 切換按鈕（純 CSS `position: fixed; inset: 0; z-index: 9999` 覆蓋層＋大字級聚焦＋底部「⏮ 上一句 / ⏯ 暫停・繼續 / ⏭ 下一句」快捷列＋`Esc` 鍵回復）；(4) 鎖屏背景播放器移除上方重複整段英文預覽框（不加亮燈動畫維持省電穩定）並於下方章節補上簡潔中文翻譯；版本浮水印更新為 `第011版 2026/11/29 17:58`。 |
 | `#010（第010版）` | `2026/11/29 17:38` | `ef740a9` | **強化左下角版號膠囊深層強制更新穿透力**：(1) 維持左下角同一顆 `#versionWatermark` 按鈕，點擊後先執行 `fetch('./index.html?nocache=' + Date.now(), { cache: 'no-store' })` 解析遠端 `第XXX版` 版號與發版時間，清除 `Cache Storage` 並解除/更新 Service Worker（完整保留 `localStorage` 設定與雲端狀態）；(2) 更新 [index.html](file:///D:/AG-APP/aienglinshLearning/index.html) 動態為 `style.css`、`scenarios.js` 與 `app.js` 帶入 `_v` 與 `ver` 查詢參數（並讓 [app.js](file:///D:/AG-APP/aienglinshLearning/app.js) 支援動態載入後立即執行 `init()`），重載時以 `?_v=<timestamp>&ver=<version>` 強制穿透手機快取；(3) 若遠端版號仍與本機相同或建置中，顯示「目前已是最新版本，或雲端建置中，稍後可再點一次」友善提示；版本浮水印更新為 `第010版 2026/11/29 17:38`。 |
 | `#009（第009版）` | `2026/11/29 17:30` | `3b94f11` | **🔒 原生 `<audio loop>` 鎖屏背景播放器 × GAS `ttsBatch` 記憶體 WAV 音軌合成**：(1) 於「🎧 耳機聽力」控制台新增 **「🔒 準備鎖屏播放」** 按鈕與頁面內建 **「🔒 鎖屏背景播放器」**（`#lockscreenPlayerCard`），絕不自動黑屏或跳離頁面，依當下選定模式（單字例句交替／20句 A/B 配對／全題庫混排）與重複停頓參數去重整併片段；(2) [GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt) 升級至 v009 新增 `action: 'ttsBatch'` 批次合成 Base64 音訊片段，前端透過 `AudioContext.decodeAudioData()` 與 24kHz 單聲道靜音取樣在記憶體組裝單一連續 WAV `Blob URL`，掛載至原生 `<audio controls loop playsinline>`；(3) 支援預設整輪 `loop` 開關、`0.8x / 1.0x / 1.15x / 1.3x` 倍速按鈕（`preservesPitch = true`）、`timeupdate` 章節時間軸即時高亮與「⏮ 上一句 / ⏭ 下一句」跳轉、`stopAllAudioLoops('lockscreen')` 防搶音、`MediaSession`（含 `setPositionState`）線控及 `URL.revokeObjectURL()` 釋放記憶體；版本浮水印更新為 `第009版 2026/11/29 17:30`。 |
 | `#008（第008版）` | `2026/11/29 17:11` | `37625cd` | **深層強制更新膠囊 × 相機置頂關閉鈕 × 手機窄螢幕溢出修正 × 背景語音恢復**：(1) 將 `#versionWatermark` 升級為可互動 `<button type="button">` 膠囊按鈕，點擊執行 `triggerDeepForceUpdate()` 清除 `Cache Storage` 與解除 Service Worker（保留 `localStorage` 設定與同步資料），附 `?_v=` 強制重載並於載入後透過 `checkForceUpdateResult()` 回報最新狀態；(2) 將 `#cameraModal` 標題列改為 `position: sticky; top: 0;` 並設置 `44x44px` 圓形固定 `.camera-close-btn`（`✕`），點擊立即中止所有相機／麥克風串流並清空暫存返回主頁；(3) 針對 `.hearing-console`、`.voice-quality-bar`、`.voice-select-row .select-input` 與 `input[type="range"]` 加入 `min-width: 0` / `max-width: 100%` / `box-sizing: border-box` 與 `flex-wrap: wrap`，徹底解決 `360px–430px` 手機右側溢出問題；(4) 新增 `syncMediaPlaybackState()` 與 `setupVisibilityAudioRecovery()` 監聽 `visibilitychange` 與定時喚醒暫停的 `speechSynthesis`，於鎖屏或切回前景時自動恢復目前曲目並防重複排程；版本浮水印更新為 `第008版 2026/11/29 17:11`。 |

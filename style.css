@@ -2651,6 +2651,273 @@ input[type="range"] {
   flex-shrink: 0;
 }
 
+/* =========================================================================
+   v011 Unified Bilingual Sync Follow Stage, Karaoke Words & CSS Fullscreen
+   ========================================================================= */
+.live-follow-box {
+  background: linear-gradient(155deg, #222a30, #191f24);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.live-follow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.live-follow-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.live-follow-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.live-follow-context {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.follow-word-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.follow-word-en {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--amber);
+}
+
+.follow-phonetic {
+  font-family: "Consolas", monospace;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.follow-word-zh {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: 6px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.follow-word-zh.is-zh-active {
+  background: rgba(46, 213, 115, 0.22);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(46, 213, 115, 0.55);
+}
+
+.live-follow-en-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.25);
+  border-left: 3px solid var(--cyan);
+}
+
+.follow-speaker-tag {
+  align-self: flex-start;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cyan-dim);
+  color: var(--cyan);
+}
+
+.follow-speaker-tag.is-b {
+  background: var(--green-dim);
+  color: var(--green);
+}
+
+.follow-en-text {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.76);
+  word-break: break-word;
+}
+
+.tts-word-token {
+  display: inline-block;
+  padding: 0 2px;
+  border-radius: 4px;
+  transition: color 0.12s ease, background-color 0.12s ease, transform 0.12s ease, text-shadow 0.12s ease;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.tts-word-token.is-spoken {
+  color: #dff8ff;
+}
+
+.tts-word-token.is-active {
+  color: #00e5ff;
+  background: rgba(0, 229, 255, 0.22);
+  font-weight: 900;
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.7);
+  transform: scale(1.06);
+}
+
+.live-follow-zh-block {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 3px solid rgba(255, 255, 255, 0.25);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.live-follow-zh-block.is-zh-active {
+  background: rgba(46, 213, 115, 0.18);
+  border-left-color: var(--green);
+}
+
+.follow-zh-text {
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.live-follow-tip-block {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 159, 67, 0.1);
+  border: 1px solid rgba(255, 159, 67, 0.35);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.live-follow-tip-block.is-tip-active {
+  background: rgba(255, 159, 67, 0.25);
+  border-color: var(--amber);
+}
+
+.follow-tip-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--amber);
+}
+
+.follow-tip-text {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.live-follow-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.live-follow-fs-transport {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.live-follow-fs-btn {
+  margin-left: auto;
+  font-weight: 800;
+}
+
+/* Pure CSS Fullscreen Follow Stage (works cleanly on iOS / Android / Desktop) */
+.live-follow-box.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  border-radius: 0;
+  border: none;
+  padding: max(18px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom));
+  justify-content: space-between;
+  background: radial-gradient(circle at top, #202a33, #111519 85%);
+  overflow-y: auto;
+}
+
+.live-follow-box.is-fullscreen .live-follow-body {
+  flex: 1;
+  justify-content: center;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  gap: 18px;
+}
+
+.live-follow-box.is-fullscreen .follow-word-en {
+  font-size: clamp(1.3rem, 3.2vw, 2rem);
+}
+
+.live-follow-box.is-fullscreen .follow-word-zh {
+  font-size: clamp(1.05rem, 2.4vw, 1.45rem);
+}
+
+.live-follow-box.is-fullscreen .follow-en-text {
+  font-size: clamp(1.6rem, 4.4vw, 2.75rem);
+  line-height: 1.55;
+}
+
+.live-follow-box.is-fullscreen .follow-zh-text {
+  font-size: clamp(1.15rem, 2.8vw, 1.7rem);
+  line-height: 1.55;
+}
+
+.live-follow-box.is-fullscreen .follow-tip-text {
+  font-size: clamp(0.95rem, 2.2vw, 1.25rem);
+}
+
+.live-follow-box.is-fullscreen .live-follow-fs-transport {
+  display: flex;
+}
+
+.live-follow-box.is-fullscreen .live-follow-footer {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
 /* Toast Notifications */
 .toast-container {
   position: fixed;

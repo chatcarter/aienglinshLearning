@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第010版";
+      var ver = params.get("ver") || "第011版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -295,17 +295,10 @@
               </div>
 
               <div class="lockscreen-ready-body" id="lockscreenReadyBody" hidden>
-                <div class="lockscreen-now-banner">
-                  <span class="badge badge-green" id="lockscreenNowBadge">第 0 / 0 段</span>
-                  <div class="lockscreen-now-texts">
-                    <div class="lockscreen-now-title" id="lockscreenNowTitle">準備播放</div>
-                    <div class="lockscreen-now-sub" id="lockscreenNowSub">點擊下方播放鍵後即可關螢幕或切換 App 聆聽</div>
-                  </div>
-                </div>
-
                 <audio id="lockscreenAudioEl" class="lockscreen-audio-el" controls loop playsinline></audio>
 
                 <div class="lockscreen-controls-row">
+                  <span class="badge badge-green" id="lockscreenNowBadge">第 0 / 0 段</span>
                   <label class="checkbox-label">
                     <input type="checkbox" id="lockscreenLoopCheck" checked />
                     <span>🔁 整輪自動循環</span>
@@ -323,6 +316,57 @@
                 </div>
 
                 <div class="lockscreen-chapters-list" id="lockscreenChaptersList"></div>
+              </div>
+            </div>
+
+            <!-- Unified Bilingual Sync Follow Stage + Word-by-Word Karaoke + CSS Fullscreen (v011) -->
+            <div class="live-follow-box" id="liveFollowBox">
+              <div class="live-follow-head">
+                <div class="live-follow-badges">
+                  <span class="badge badge-cyan" id="followModeBadge">📖 單字＋例句交替</span>
+                  <span class="badge badge-amber" id="followProgressBadge">第 0 / 0 題</span>
+                  <span class="badge badge-green" id="followPhaseBadge">準備就緒</span>
+                </div>
+              </div>
+
+              <div class="live-follow-body" id="liveFollowBody">
+                <div class="live-follow-context" id="followContextRow" hidden>
+                  <div class="follow-word-line">
+                    <span class="follow-word-en" id="followWordTokens"></span>
+                    <span class="follow-phonetic" id="followPhonetic"></span>
+                  </div>
+                  <div class="follow-word-zh" id="followWordZh"></div>
+                </div>
+
+                <div class="live-follow-en-block" id="followEnBlock">
+                  <div class="follow-speaker-tag" id="followSpeakerTag" hidden>角色 A</div>
+                  <div class="follow-en-text" id="followEnText">點擊下方播放鍵開始耳機同步跟讀</div>
+                </div>
+
+                <div class="live-follow-zh-block" id="followZhBlock">
+                  <div class="follow-zh-text" id="followZhText">畫面將同步顯示中英雙語，並隨語音進度逐字亮燈</div>
+                </div>
+
+                <div class="live-follow-tip-block" id="followTipBlock" hidden>
+                  <span class="follow-tip-label">💡 極簡重點</span>
+                  <span class="follow-tip-text" id="followTipText"></span>
+                </div>
+              </div>
+
+              <div class="live-follow-footer">
+                <div class="live-follow-fs-transport" id="followFsTransport">
+                  <button type="button" class="btn btn-outline btn-sm" id="followPrevBtn">⏮ 上一句</button>
+                  <button type="button" class="btn btn-green btn-sm" id="followPlayPauseBtn">▶ 開始播放</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="followNextBtn">下一句 ⏭</button>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-cyan btn-sm live-follow-fs-btn"
+                  id="followFullscreenBtn"
+                  title="展開全螢幕大字跟讀（手機與桌面皆適用）"
+                >
+                  ⛶ 全螢幕練習
+                </button>
               </div>
             </div>
 
@@ -481,10 +525,6 @@
                   <span class="badge badge-cyan" id="playerTrackCounter">第 0 / 0 題</span>
                   <span class="badge badge-amber" id="playerTrackScenario">尚未開始</span>
                 </div>
-
-                <div class="player-now-word" id="playerNowWord">準備開始全題庫耳機輪播</div>
-                <div class="player-now-meaning" id="playerNowMeaning">節奏：英文單字 ➔ 停頓 ➔ 英文複誦 ➔ 中文意思 ➔ 英文例句 ➔ 例句翻譯</div>
-                <div class="player-now-example" id="playerNowExample"></div>
 
                 <!-- 6-Step Audio Sequence Pipeline -->
                 <div class="pipeline-steps" id="pipelineSteps" aria-label="目前朗讀步驟">
@@ -1088,7 +1128,7 @@
     </div>
   </div>
 
-  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v010) -->
+  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v011) -->
   <button
     type="button"
     class="version-watermark"
@@ -1096,7 +1136,7 @@
     title="點擊執行深層強制更新（清除快取並重新載入最新版）"
     aria-label="系統版本資訊，點擊執行深層強制更新"
   >
-    第010版 2026/11/29 17:38
+    第011版 2026/11/29 17:58
   </button>
 
   <!-- Toast Notification Container -->
@@ -1105,7 +1145,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第010版";
+      var ver = params.get("ver") || "第011版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
