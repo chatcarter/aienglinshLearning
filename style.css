@@ -333,6 +333,9 @@ textarea {
 .select-input,
 .textarea-input {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   background: var(--bg-input);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -341,6 +344,14 @@ textarea {
   font-size: 0.95rem;
   font-family: inherit;
   transition: border-color var(--transition-fast);
+}
+
+input[type="range"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
 }
 
 .text-input:focus,
@@ -1387,10 +1398,22 @@ textarea {
   max-width: 760px;
   max-height: 94vh;
   gap: 12px;
+  padding-top: 0;
 }
 
 .camera-header {
-  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(36, 40, 45, 0.96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .camera-title-group {
@@ -1398,6 +1421,8 @@ textarea {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
 }
 
 .camera-zero-save-tag {
@@ -1412,7 +1437,30 @@ textarea {
 
 .camera-header-actions {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.camera-close-btn {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.15rem;
+  font-weight: 800;
+  border-color: rgba(255, 107, 107, 0.55);
+  background: rgba(255, 82, 82, 0.14);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.camera-close-btn:hover:not(:disabled) {
+  background: rgba(255, 82, 82, 0.3);
+  border-color: var(--danger);
 }
 
 .camera-mode-bar {
@@ -1753,6 +1801,10 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
 }
 
 .hearing-console-header {
@@ -1828,6 +1880,9 @@ textarea {
   border: 1px solid rgba(46, 213, 115, 0.28);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .voice-picker-item,
@@ -1835,6 +1890,9 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .voice-picker-item label,
@@ -1842,17 +1900,34 @@ textarea {
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--text-secondary);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .voice-select-row {
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .voice-select-row .select-input {
-  flex: 1;
+  flex: 1 1 160px;
   min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.voice-select-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .dialog-checks-group {
@@ -2154,11 +2229,24 @@ textarea {
   padding: 10px 12px;
 }
 
+.panel-card,
+.console-pane,
+.config-box,
+.alt-settings-row,
+.player-config-grid {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .console-details-box {
   background: rgba(0, 0, 0, 0.18);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .console-details-box > summary {
@@ -2175,6 +2263,28 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 540px) {
+  .hearing-console {
+    padding: 12px 10px;
+  }
+
+  .console-details-box {
+    padding: 8px 10px;
+  }
+
+  .voice-quality-bar {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+  }
+
+  .voice-select-row .select-input {
+    flex: 1 1 140px;
+  }
 }
 
 .camera-step-pane {

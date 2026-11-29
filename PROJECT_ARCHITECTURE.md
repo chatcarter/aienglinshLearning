@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
 > **版號標記**：`第008版`  
-> **最後更新**：`2026/11/29 16:58`  
+> **最後更新**：`2026/11/29 17:11`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -16,9 +16,9 @@
    - **防背景縮放鎖定**：透過 Viewport `user-scalable=no`、CSS `touch-action: pan-y` / `manipulation` 與 JS 多點觸控／手勢／雙擊放大攔截，確保行動裝置操作時不誤觸背景縮放跑版。
 4. **核心功能模組**：
    - **情境選擇與擴充面板 ＋ 雲端雙向同步（[GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt)）**：精簡前排按鈕（`📷 場景拍攝`、`📖 情境故事／AI 共創` 與 `⋯ 管理` 選單），預設串接 `DEFAULT_GAS_URL`（Google Apps Script v007 中繼與 Google Sheets `Scenarios`／`Cards`／`Dialogs` 三表，含 `storyBriefJson` 第 7 欄與完整 `dialogs` 同步），支援內建情境雲端合併、跨裝置刪除對齊與 `60` 秒 `AbortController` 逾時防護。
-   - **「📷 場景拍攝」故事優先（Story-First）兩步驟多模態模組**：保留 `enumerateDevices()` 廣角多鏡頭切換、`object-fit: contain`、中央十字準星、拍後 `1.2` 秒原位確認與拇指好按快門區；拍後先進入「📖 分析情境故事與需求（`analyzeSceneStory`）」檢視／編輯／語音微調故事脈絡並勾選是否同步生成 20 句對話，定案後再依故事生成 `10 / 20 / 30 / 50` 組雙語字卡（亦保留 `⚡ 直接生成字卡` 捷徑）。
+   - **「📷 場景拍攝」故事優先（Story-First）兩步驟多模態模組**：頂部置頂（`position: sticky`）固定 `44x44px` 右上角 `✕` 關閉鈕（隨時中止相機與麥克風串流、清空暫存並返回主頁），保留 `enumerateDevices()` 廣角多鏡頭切換、`object-fit: contain`、中央十字準星、拍後 `1.2` 秒原位確認與拇指好按快門區；拍後先進入「📖 分析情境故事與需求（`analyzeSceneStory`）」檢視／編輯／語音微調故事脈絡並勾選是否同步生成 20 句對話，定案後再依故事生成 `10 / 20 / 30 / 50` 組雙語字卡（亦保留 `⚡ 直接生成字卡` 捷徑）。
    - **「📖 情境故事與 AI 擴充工作台」**：整合既有情境故事摘要（`storyBrief`）、歷次補充時間軸與語音輸入，支援一鍵「➕ 依新敘述追加新字卡」（不重複追加，GAS `expandScenarioStory`）、「🎭 依最新故事重寫 20 句對話」，並完整保留 `scenarioDiscuss` 多輪討論與定案引擎。
-   - **「🎧 耳機聽力控制台」（整合單字例句交替 ＋ A/B 配對對話 ＋ 全題庫混排）**：集中於 Tab 3（`#panel-player`），採用頂部大播放鍵＋可摺疊細部設定（高自然度發音人、試聽、獨立英／中雙語速 `0.7x–1.3x`／`0.8x–1.5x`、4 段獨立念幾次、`25–35` 字 `shortTip` 極簡解析），並配備統一音訊排程中樞 `stopAllAudioLoops`、切換情境佇列歸零與動態 `MediaSession` 鎖屏耳機按鍵派發。
+   - **「🎧 耳機聽力控制台」（整合單字例句交替 ＋ A/B 配對對話 ＋ 全題庫混排）**：集中於 Tab 3（`#panel-player`），採用頂部大播放鍵＋可摺疊細部設定（高自然度發音人、試聽、獨立英／中雙語速 `0.7x–1.3x`／`0.8x–1.5x`、4 段獨立念幾次、`25–35` 字 `shortTip` 極簡解析），完整修正手機窄螢幕 `min-width: 0` / `box-sizing: border-box` 防右側溢出；配備統一音訊排程中樞 `stopAllAudioLoops`、切換情境佇列歸零、動態 `MediaSession` 播放狀態同步與 `visibilitychange` 背景切前景語音恢復機制。
    - **雙語互動對話區、標準雙語字卡（含重複發音與快速切換網格）與 YouTube 解析匯入**：完整保留並與雲端雙向同步。
 
 ---
@@ -127,7 +127,7 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
-| `#008（第008版）` | `2026/11/29 16:58` | `59786ff` | **左下角版本膠囊點擊深層強制更新**：將 `#versionWatermark` 升級為可互動 `<button type="button">` 膠囊按鈕（含 hover/active/更新中視覺回饋與防連點鎖定），點擊執行 `triggerDeepForceUpdate()` 顯示「🔄 正在清除快取並檢查新版本...」、清除 `Cache Storage` 並解除/刷新 Service Worker（完整保留 `localStorage` 設定、API Key 與同步狀態）、帶 `?_v=<timestamp>` 強制重載繞過行動端快取，並於重載後透過 `checkForceUpdateResult()` 比較前後版號回報是否更新成功或已是最新版本；版本浮水印同步更新為 `第008版 2026/11/29 16:58`。 |
+| `#008（第008版）` | `2026/11/29 17:11` | `PENDING_COMMIT` | **深層強制更新膠囊 × 相機置頂關閉鈕 × 手機窄螢幕溢出修正 × 背景語音恢復**：(1) 將 `#versionWatermark` 升級為可互動 `<button type="button">` 膠囊按鈕，點擊執行 `triggerDeepForceUpdate()` 清除 `Cache Storage` 與解除 Service Worker（保留 `localStorage` 設定與同步資料），附 `?_v=` 強制重載並於載入後透過 `checkForceUpdateResult()` 回報最新狀態；(2) 將 `#cameraModal` 標題列改為 `position: sticky; top: 0;` 並設置 `44x44px` 圓形固定 `.camera-close-btn`（`✕`），點擊立即中止所有相機／麥克風串流並清空暫存返回主頁；(3) 針對 `.hearing-console`、`.voice-quality-bar`、`.voice-select-row .select-input` 與 `input[type="range"]` 加入 `min-width: 0` / `max-width: 100%` / `box-sizing: border-box` 與 `flex-wrap: wrap`，徹底解決 `360px–430px` 手機右側溢出問題；(4) 新增 `syncMediaPlaybackState()` 與 `setupVisibilityAudioRecovery()` 監聽 `visibilitychange` 與定時喚醒暫停的 `speechSynthesis`，於鎖屏或切回前景時自動恢復目前曲目並防重複排程；版本浮水印更新為 `第008版 2026/11/29 17:11`。 |
 | `#007（第007版）` | `2026/11/29 16:51` | `9b58b4a` | **P0 穩定性修復 × 故事優先多模態流程 × 耳機控制台整合**：建立統一音訊／計時器排程中樞 `stopAllAudioLoops` 與 `playToken`、修復切換情境殘留題目與動態 `MediaSession` 鎖屏耳機按鍵派發；升級 `syncFromCloud()` 支援內建情境雲端資料合併與跨裝置刪除對齊、`gasPost` 加入 60 秒 `AbortController` 逾時保護、`startCameraStream` 關閉中斷防護與 `buildPairShortTip` 35 字精簡鎖定；將所有耳機播放模式整合至「🎧 耳機聽力」單一控制台並採用可摺疊細部設定與頂部大播放鍵；精簡情境列 `⋯ 管理` 選單，並推出「📷 先看圖分析情境故事（`analyzeSceneStory`）➔ 語音／文字微調定案 ➔ 生成字卡」及「📖 情境故事與 AI 擴充工作台（`expandScenarioStory` 不重複追加字卡／重寫對話）」；同步升級 `GAS.txt` 至 v007（含 `Scenarios` 第 7 欄 `storyBriefJson` 與 `Dialogs` JSON 安全防截斷）；版本浮水印更新為 `第007版`。 |
 | `#006（第006版）` | `2026/11/29 16:13` | `94d28e2` | 聽力體驗與雙 AI 規範升級：重構 20 句 A/B 對話語音為「一問一答配對回合（A問B答英文兩遍微區分音調 ➔ 中文翻譯 ➔ 25–35字極簡重點 `shortTip`）」，全部 10 組播完自動回到第 1 句循環；新增高自然度神經網路語音自動推薦、英／中發音人下拉選擇與試聽按鈕、及英文（`0.7x–1.3x`）／中文（`0.8x–1.5x`）獨立語速滑桿；同步寫入完整 GAS v006 後端程式碼至 `GAS.txt`，並於區塊三正式寫入「雙 AI 協作與自動化開發核心規範」；版本浮水印更新為 `第006版`。 |
 | `#005（第005版）` | `2026/11/29 15:53` | `3c3cd4c` | 實戰體驗全面升級：新增 `enumerateDevices()` 廣角多鏡頭切換（`鏡頭 1 / 2 / 3`＋最小 `zoom`）、`object-fit: contain` 等比預覽＋中央十字準星＋拍後 1.2 秒原位疊加核對層消除拍攝落差；支援 `10 / 20 / 30 / 50` 組場景單字例句生成（`targetCount`）；新增「🎧 耳機聽力迴圈控制台」含四段獨立次數之「單字＋例句交替迴圈（全部自動回到第1題循環）」與「20 句 A/B 情境對話生成（`generateDialog`）＆ 逐句問答深度解析循環播放」；版本浮水印更新為 `第005版`。 |

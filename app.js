@@ -8,7 +8,7 @@
 
   const APP_META = {
     version: "第008版",
-    updatedAt: "2026/11/29 16:58"
+    updatedAt: "2026/11/29 17:11"
   };
 
   const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
@@ -60,6 +60,9 @@
     isRepeating: false,
     isForceUpdating: false,
     playToken: 0,
+    activeAudioOwner: null,
+    lastAudioProgressAt: 0,
+    activeOneShotRec: null,
 
     // Headphone carousel player state
     player: {
@@ -841,6 +844,13 @@
     }
   }
 
+  function syncMediaPlaybackState(playbackState) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = playbackState || "none";
+    } catch (_) {}
+  }
+
   function stopAllAudioLoops(exceptOwner, options) {
     const pauseOthers = Boolean(options && options.pauseOthers);
     state.playToken += 1;
@@ -870,6 +880,20 @@
         stopCarouselPlayer();
       }
     }
+    if (
+      state.altLoop.status !== "playing" &&
+      state.dialogPlayer.status !== "playing" &&
+      state.player.status !== "playing"
+    ) {
+      if (
+        state.altLoop.status === "idle" &&
+        state.dialogPlayer.status === "idle" &&
+        state.player.status === "idle"
+      ) {
+        state.activeAudioOwner = null;
+        syncMediaPlaybackState("none");
+      }
+    }
   }
 
   function speakText(text, lang, optionsOrRate) {
@@ -880,6 +904,7 @@
         return;
       }
 
+      state.lastAudioProgressAt = Date.now();
       const isZh = String(lang || "").toLowerCase().startsWith("zh");
       const opts =
         typeof optionsOrRate === "number"
@@ -903,10 +928,16 @@
         if (voice) utterance.voice = voice;
 
         let settled = false;
+        let keepAliveTimer = null;
         const finish = function (fromWatchdog) {
           if (settled) return;
           settled = true;
           clearTimeout(watchdog);
+          if (keepAliveTimer) {
+            clearInterval(keepAliveTimer);
+            keepAliveTimer = null;
+          }
+          state.lastAudioProgressAt = Date.now();
           if (fromWatchdog === true) {
             stopAllSpeech();
           }
@@ -919,12 +950,25 @@
           finish(true);
         }, estimatedMs);
 
+        // Nudge paused TTS engines on mobile background/lock-screen transitions
+        keepAliveTimer = setInterval(function () {
+          if (settled) return;
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch (_) {}
+        }, 4000);
+
         utterance.onend = function () {
           finish(false);
         };
         utterance.onerror = function () {
           finish(false);
         };
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         window.speechSynthesis.speak(utterance);
       } catch (_) {
         resolve();
@@ -1582,7 +1626,14 @@
       return;
     }
     stopAllAudioLoops("mic", { pauseOthers: true });
+    if (state.activeOneShotRec) {
+      try {
+        state.activeOneShotRec.abort();
+      } catch (_) {}
+      state.activeOneShotRec = null;
+    }
     const rec = new SpeechRec();
+    state.activeOneShotRec = rec;
     rec.lang = lang || "zh-TW";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
@@ -1592,6 +1643,9 @@
       triggerBtn.textContent = "🎙️ 聆聽中...";
     }
     const restoreBtn = function () {
+      if (state.activeOneShotRec === rec) {
+        state.activeOneShotRec = null;
+      }
       if (triggerBtn) {
         triggerBtn.disabled = false;
         triggerBtn.textContent = origLabel;
@@ -1896,6 +1950,8 @@
       }
     };
     const h = handlerMap[owner] || handlerMap.player;
+    state.activeAudioOwner = owner;
+    state.lastAudioProgressAt = Date.now();
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -1907,6 +1963,7 @@
       navigator.mediaSession.setActionHandler("pause", h.pause);
       navigator.mediaSession.setActionHandler("previoustrack", h.prev);
       navigator.mediaSession.setActionHandler("nexttrack", h.next);
+      syncMediaPlaybackState("playing");
     } catch (_) {
       // Ignore on unsupported mobile browsers
     }
@@ -2176,6 +2233,7 @@
     clearPlayerTimer();
     stopAllSpeech();
     releaseWakeLock();
+    syncMediaPlaybackState("paused");
     renderPlayerUI();
   }
 
@@ -2186,6 +2244,10 @@
     clearPlayerTimer();
     stopAllSpeech();
     releaseWakeLock();
+    if (state.activeAudioOwner === "player") {
+      state.activeAudioOwner = null;
+      syncMediaPlaybackState("none");
+    }
     setPipelineStage(-1);
     renderPlayerUI();
   }
@@ -2649,6 +2711,13 @@
     }
     const videoEl = $("cameraVideo");
     if (videoEl) {
+      if (videoEl.srcObject && typeof videoEl.srcObject.getTracks === "function") {
+        try {
+          videoEl.srcObject.getTracks().forEach(function (track) {
+            track.stop();
+          });
+        } catch (_) {}
+      }
       videoEl.srcObject = null;
     }
   }
@@ -3107,11 +3176,24 @@
 
   function closeCameraModal() {
     stopVideoRecording(true);
+    stopCameraStream();
+    if (state.activeOneShotRec) {
+      try {
+        state.activeOneShotRec.abort();
+      } catch (_) {}
+      state.activeOneShotRec = null;
+    }
+    if (state.isListening && state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch (_) {}
+    }
     state.camera.frames = [];
     state.camera.storyDraft = null;
     state.camera.isAnalyzing = false;
-    $("cameraLoadingOverlay").hidden = true;
-    $("cameraSnapOverlay").hidden = true;
+    state.camera.elapsedSec = 0;
+    if ($("cameraLoadingOverlay")) $("cameraLoadingOverlay").hidden = true;
+    if ($("cameraSnapOverlay")) $("cameraSnapOverlay").hidden = true;
     if ($("storyLoadingBox")) $("storyLoadingBox").hidden = true;
     setCameraStep("capture");
     closeModal("cameraModal");
@@ -4097,6 +4179,7 @@
     clearAltLoopTimer();
     stopAllSpeech();
     releaseWakeLock();
+    syncMediaPlaybackState("paused");
     renderAltLoopUI();
   }
 
@@ -4107,6 +4190,10 @@
     clearAltLoopTimer();
     stopAllSpeech();
     releaseWakeLock();
+    if (state.activeAudioOwner === "altLoop") {
+      state.activeAudioOwner = null;
+      syncMediaPlaybackState("none");
+    }
     renderAltLoopUI();
   }
 
@@ -4437,6 +4524,7 @@
     clearDialogTimer();
     stopAllSpeech();
     releaseWakeLock();
+    syncMediaPlaybackState("paused");
     renderDialogSection();
   }
 
@@ -4448,6 +4536,10 @@
     clearDialogTimer();
     stopAllSpeech();
     releaseWakeLock();
+    if (state.activeAudioOwner === "dialogPlayer") {
+      state.activeAudioOwner = null;
+      syncMediaPlaybackState("none");
+    }
     renderDialogSection();
   }
 
@@ -5189,9 +5281,66 @@
     );
   }
 
+  function getPlayingAudioOwner() {
+    if (state.altLoop.status === "playing") return "altLoop";
+    if (state.dialogPlayer.status === "playing") return "dialogPlayer";
+    if (state.player.status === "playing") return "player";
+    return null;
+  }
+
+  function setupVisibilityAudioRecovery() {
+    document.addEventListener("visibilitychange", function () {
+      const owner = getPlayingAudioOwner();
+      if (!owner) return;
+
+      if (document.visibilityState === "hidden") {
+        syncMediaPlaybackState("playing");
+        if ("speechSynthesis" in window) {
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch (_) {}
+        }
+        return;
+      }
+
+      if (document.visibilityState === "visible") {
+        acquireWakeLock();
+        syncMediaPlaybackState("playing");
+
+        if ("speechSynthesis" in window) {
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch (_) {}
+        }
+
+        const stalledMs = Date.now() - (state.lastAudioProgressAt || 0);
+        const synthIdle =
+          !("speechSynthesis" in window) ||
+          (!window.speechSynthesis.speaking && !window.speechSynthesis.pending);
+
+        if (synthIdle && stalledMs > 3500) {
+          // Safely re-kick current item/round without duplicate overlapping timers
+          state.lastAudioProgressAt = Date.now();
+          if (owner === "altLoop") {
+            runAltLoopTrack();
+          } else if (owner === "dialogPlayer") {
+            runDialogTrack();
+          } else if (owner === "player") {
+            runCarouselTrack();
+          }
+        }
+      }
+    });
+  }
+
   function init() {
     renderVersionWatermark();
     setupZoomLock();
+    setupVisibilityAudioRecovery();
     loadState();
     loadVoices();
     if ("speechSynthesis" in window && "onvoiceschanged" in window.speechSynthesis) {
