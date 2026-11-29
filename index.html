@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第014版";
+      var ver = params.get("ver") || "第015版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -893,6 +893,26 @@
         </div>
       </section>
     </main>
+
+    <!-- App Footer (Version Watermark & Changelog v015) -->
+    <footer class="app-footer">
+      <div class="footer-inner">
+        <button
+          type="button"
+          class="version-watermark"
+          id="versionWatermark"
+          title="第015版 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第015版，點擊執行深層強制更新"
+        >第015版</button>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm changelog-trigger-btn"
+          id="openChangelogBtn"
+          title="查看完整版本更新日誌（第001版～第015版）"
+          aria-label="開啟版本更新日誌"
+        >📜 更新日誌</button>
+      </div>
+    </footer>
   </div>
 
   <!-- MODAL 1: Custom Scenario Import / Create -->
@@ -1341,6 +1361,202 @@
     </div>
   </div>
 
+  <!-- MODAL 6: Changelog Modal (v015, z-index: 950) -->
+  <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
+    <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
+      <div class="modal-header sticky-header changelog-modal-header">
+        <div class="modal-header-title-group">
+          <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
+          <span class="badge badge-cyan">第001版 ～ 第015版</span>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
+      </div>
+      <div class="changelog-modal-body">
+        <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第015版</span>
+                <span class="changelog-date">2026/11/29 19:35</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>頁面最底部版號膠囊精簡 × 滑到底部「📜 更新日誌」視窗 × 全案收尾拋光</strong></div><ul class="changelog-items"><li>(1) 精簡左下角版號膠囊外觀為純粹簡潔的 <code>第015版</code>，並移至頁面最底部的頁尾容器（<code>.app-footer</code>），僅在使用者滑到頁面最底端時自然呈現，不懸浮遮擋畫面亦不干擾操作；</li><li>(2) 完整保留版本膠囊之深層強制更新穿透力（點擊後以 <code>cache: &quot;no-store&quot;</code> 解析遠端最新版號、清除 Cache Storage 並以 <code>?_v=&lt;timestamp&gt;&amp;ver=&lt;version&gt;</code> 強制重新載入）；</li><li>(3) 於版本膠囊旁新增「📜 更新日誌」按鈕（<code>#openChangelogBtn</code>），點擊展開自第015版至第001版之完整歷史更新日誌彈窗（<code>#changelogModal</code>，<code>z-index: 950</code>），頂部置頂固定關閉按鈕（<code>✕</code>），採高對比卡片列表並清晰標註版號、日期與白話重點項目；</li><li>(4) 頁尾控制項與日誌視窗全面採用響應式彈性換行（<code>flex-wrap</code>）與手機窄螢幕（360px～430px）最小 <code>38px</code> 觸控高度，完美融合深石板灰 <code>#383838</code> 高對比科技風格。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第014版</span>
+                <span class="changelog-date">2026/11/29 19:26</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>句型換字快問快答 × 對話點單字即查收藏 × 聊完 3～5 句重點小結卡 × YouTube 一鍵抓公開 CC 字幕</strong></div><ul class="changelog-items"><li>(1) 統一安全分層與響應式防重疊排版（單字氣泡 <code>#wordLookupPopover</code> <code>z-index: 900</code>、跟讀彈窗 <code>#shadowPracticeModal</code> <code>z-index: 950</code>、全螢幕舞台 <code>#liveFollowBox.is-fullscreen</code> <code>z-index: 9999</code>，手機按鈕最小高度 <code>38px</code> 採 <code>flex-wrap</code>）；</li><li>(2) 於字卡區新增 <strong>⚡ 核心句型換字快問快答（<code>#patternDrillCard</code>）</strong>，依目前情境動態抽出萬用句型與 4–5 組生活換詞提示（<code>buildPatternDrillSetsForScenario()</code>、<code>startPatternDrillSpeech()</code>），開口說整句後即時逐字比對並與弱點清單連動；</li><li>(3) 對話 AI 英文回覆與例句全面升級為可點擊單字（<code>renderTappableEnglishText()</code>、<code>.tap-word</code>），點擊原地彈出視口防裁切氣泡顯示音標、🔊 發音、中文釋義與 <strong>「➕ 收入本情境字卡」</strong>（<code>appendItemsToActiveScenario()</code> 同步寫入 <code>localStorage</code>、<code>BUILTIN_OVERRIDES.addedItems</code> 與 GAS 雲端）；</li><li>(4) 於對話工具列新增 <strong>「📋 整理本次重點句型」</strong>（<code>buildChatSummaryItems()</code>、<code>openChatSummaryCard()</code>），免額外 AI 即可由本機對話統整 3～5 句實用句型小結並支援 <strong>「💾 一鍵全部存成本情境字卡」</strong>；</li><li>(5) YouTube 連結旁新增 <strong>「📥 抓 CC 字幕」</strong>（<code>fetchYoutubeCcCaptions()</code>）並同步升級 [GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt) 至 v010 新增 <code>action: &#x27;fetchYoutubeCaptions&#x27;</code>，僅抓公開掛載 CC 字幕軌並自動清除 <code>00:00</code> 時間軸與碎行，無開放 CC 時回報友善提示「此影片沒有開放 CC 字幕，請改用貼上文字」零額外 API 消耗；版本浮水印更新為 <code>第014版 2026/11/29 19:26</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第013B版</span>
+                <span class="changelog-date">2026/11/29 19:17</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>跟讀逐字顏色比對 × 本機錄音防搶佔回播 × 🔥 錯題自動收錄與弱點複習閉環</strong></div><ul class="changelog-items"><li>(1) 建立前端零 API 逐字跟讀比對引擎（<code>compareShadowWords()</code>、<code>renderShadowTokens()</code>），支援單字／例句（<code>#cardShadowCard</code>）、對話「✨ 更自然說法」／AI 回覆、聽力跟讀框（<code>#followShadowChallengeBtn</code>）與獨立視窗（<code>#shadowPracticeModal</code>），念對亮綠燈（<code>.shadow-word.is-hit</code>）、漏念或念歪亮橘紅燈（<code>.shadow-word.is-miss</code>）並顯示實際辨識文字與 <code>🔊 原音</code>／<code>🐢 慢速重聽</code>／<code>🎤 再念一次</code>；</li><li>(2) 新增本機 <code>MediaRecorder</code> 記憶體錄音與「🎧 聽聽看我剛剛念的聲音」回播（絕不上傳雲端），並實作 Android 麥克風防搶佔保護（<code>tryAttachShadowRecorder()</code> 與 <code>audio-capture</code> 偵測自動降級為純語音辨識，搭配釋放音軌後「🎙️ 單獨錄音試聽」<code>startPureLocalRecording()</code>，杜絕麥克風鎖死或未捕捉例外）；</li><li>(3) 自動收錄對話「✨ 更自然說法」及跟讀未完全通過句子至情境「🔥 待加強／弱點複習」（<code>recordWeaknessItem()</code>、<code>removeWeaknessItem()</code>、<code>#chatWeaknessDetails</code>、<code>#cardWeaknessSection</code>），於 [scenarios.js](file:///D:/AG-APP/aienglinshLearning/scenarios.js) 擴充 <code>normalizeWeaknesses()</code> 並透過既有 <code>storyBriefJson</code> 與 <code>BUILTIN_OVERRIDES</code>／<code>WEAKNESS_REMOVED</code> 達成 <code>localStorage</code> 與 GAS 雙向防重覆／防復活同步，提供「🔊 聽發音 / 🎤 跟讀挑戰 / ✅ 已練熟移除」完整閉環；</li><li>(4) 所有新增面板與按鈕採 <code>flex-wrap</code>（手機最小高度 <code>38px</code>）無重疊，版本浮水印更新為 <code>第013B版 2026/11/29 19:17</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第013A版</span>
+                <span class="changelog-date">2026/11/29 18:39</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>Speak AI 自然對話引擎升級（生活主題快捷／3小任務／救命提示／中文卡詞救命／溫柔修正／免持連續通話）× 防重疊響應式排版</strong></div><ul class="changelog-items"><li>(1) 於「💬 雙語互動對話」新增沿用目前情境＋生活主題快捷按鈕（餐廳點餐、購物結帳、問路交通、親子日常 <code>SPEAK_PRESET_TOPICS</code>）與 <strong>✅ 3 個角色扮演小任務清單</strong>（<code>initSpeakRoleplayForTopic()</code>、<code>evaluateSpeakTasks()</code>），隨對話進度自動達標打勾；</li><li>(2) 新增 <strong>💡 幫我想一句</strong>（<code>buildSpeakHints()</code> 展開上下文 2 句範例＋發音／帶入／直接送出）、<strong>🇹🇼 ➔ 🇺🇸 中文卡詞救命</strong>（<code>detectChineseRescueIntent()</code>＋<code>buildChineseRescueOffline()</code>＋AI 回覆接續跟讀按鈕）、<strong>✨ 更自然說法</strong>非打斷即時標籤（<code>evaluateGentleCorrection()</code>＋<code>practiceSpeakPhraseOnce()</code> 聽示範與立即重念）與 <strong>🎙️ 手動／📞 免持連續通話雙模式切換</strong>（AI 念完自動開麥、停頓 1.5 秒自動送出，切換頁籤／播放音訊自動釋放）；</li><li>(3) 所有新控制列採 <code>flex-wrap</code>（手機最小高度 <code>38px</code>）並補齊 <code>.app-shell</code>/容器 <code>min-width: 0</code>；版本浮水印更新為 <code>第013A版 2026/11/29 18:39</code> 並擴充 <code>triggerDeepForceUpdate()</code> 版號正則支援英文後綴。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第012版</span>
+                <span class="changelog-date">2026/11/29 18:11</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>中英雙語同步點亮（去標點＋中文語意分段）× 全螢幕 4 段倍速按鈕</strong></div><ul class="changelog-items"><li>(1) 升級 <code>tokenizeKaraokeContainer()</code> 僅對英文單字本體（排除純標點符號）產生 <code>.tts-word-token</code> 亮燈；</li><li>(2) 新增 <code>tokenizeChineseSegments()</code> 依中英文標點符號及 4–5 字自然語意切分 <code>.tts-zh-segment</code>（標點不亮燈），並升級 <code>speakText()</code> 於播英文時依英文進度比例即時同步點亮對應中文語意片段（<code>zhSyncTarget</code>），播中文時逐段點亮（<code>zhKaraokeTarget</code>），適用一般內嵌與全螢幕模式；</li><li>(3) 全螢幕跟讀控制列新增 <code>0.8x / 1.0x / 1.15x / 1.3x</code> 四顆高對比倍速切換按鈕（<code>#followFsSpeedGroup</code>、<code>applyFollowSpeed()</code>），即時套用並與主畫面語速滑桿雙向同步不跳回舊值；</li><li>(4) 鎖屏背景播放器維持輕量化無動畫，版本浮水印更新為 <code>第012版 2026/11/29 18:11</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第011版</span>
+                <span class="changelog-date">2026/11/29 17:58</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>雙語同步跟讀方框 × 逐字亮燈卡拉 OK × CSS 全螢幕模式 × 鎖屏介面輕量化</strong></div><ul class="changelog-items"><li>(1) 於「🎧 耳機聽力」整併去除重複英文區塊，建立單一跨三模式共用之 <strong>「雙語同步跟讀方框」</strong>（<code>#liveFollowBox</code>），同步並列單字／音標／中文、英文句子／中文翻譯與 <code>shortTip</code>；</li><li>(2) 新增 <code>tokenizeKaraokeContainer()</code> 與 <code>speakText()</code> 逐字亮燈引擎，優先監聽 <code>SpeechSynthesisUtterance.onboundary</code>（<code>name === &#x27;word&#x27;</code>），並為不支援該事件之手機瀏覽器內建依語速與音節長度之計時器備援推進，朗讀中文與重點時亦同步高亮對應區塊；</li><li>(3) 跟讀方框右下角新增 <strong><code>⛶ 全螢幕練習 / 🗕 縮小回復</code></strong> 切換按鈕（純 CSS <code>position: fixed; inset: 0; z-index: 9999</code> 覆蓋層＋大字級聚焦＋底部「⏮ 上一句 / ⏯ 暫停・繼續 / ⏭ 下一句」快捷列＋<code>Esc</code> 鍵回復）；</li><li>(4) 鎖屏背景播放器移除上方重複整段英文預覽框（不加亮燈動畫維持省電穩定）並於下方章節補上簡潔中文翻譯；版本浮水印更新為 <code>第011版 2026/11/29 17:58</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第010版</span>
+                <span class="changelog-date">2026/11/29 17:38</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>強化左下角版號膠囊深層強制更新穿透力</strong></div><ul class="changelog-items"><li>(1) 維持左下角同一顆 <code>#versionWatermark</code> 按鈕，點擊後先執行 <code>fetch(&#x27;./index.html?nocache=&#x27; + Date.now(), { cache: &#x27;no-store&#x27; })</code> 解析遠端 <code>第XXX版</code> 版號與發版時間，清除 <code>Cache Storage</code> 並解除/更新 Service Worker（完整保留 <code>localStorage</code> 設定與雲端狀態）；</li><li>(2) 更新 [index.html](file:///D:/AG-APP/aienglinshLearning/index.html) 動態為 <code>style.css</code>、<code>scenarios.js</code> 與 <code>app.js</code> 帶入 <code>_v</code> 與 <code>ver</code> 查詢參數（並讓 [app.js](file:///D:/AG-APP/aienglinshLearning/app.js) 支援動態載入後立即執行 <code>init()</code>），重載時以 <code>?_v=&lt;timestamp&gt;&amp;ver=&lt;version&gt;</code> 強制穿透手機快取；</li><li>(3) 若遠端版號仍與本機相同或建置中，顯示「目前已是最新版本，或雲端建置中，稍後可再點一次」友善提示；版本浮水印更新為 <code>第010版 2026/11/29 17:38</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第009版</span>
+                <span class="changelog-date">2026/11/29 17:30</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>🔒 原生 <code>&lt;audio loop&gt;</code> 鎖屏背景播放器 × GAS <code>ttsBatch</code> 記憶體 WAV 音軌合成</strong></div><ul class="changelog-items"><li>(1) 於「🎧 耳機聽力」控制台新增 <strong>「🔒 準備鎖屏播放」</strong> 按鈕與頁面內建 <strong>「🔒 鎖屏背景播放器」</strong>（<code>#lockscreenPlayerCard</code>），絕不自動黑屏或跳離頁面，依當下選定模式（單字例句交替／20句 A/B 配對／全題庫混排）與重複停頓參數去重整併片段；</li><li>(2) [GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt) 升級至 v009 新增 <code>action: &#x27;ttsBatch&#x27;</code> 批次合成 Base64 音訊片段，前端透過 <code>AudioContext.decodeAudioData()</code> 與 24kHz 單聲道靜音取樣在記憶體組裝單一連續 WAV <code>Blob URL</code>，掛載至原生 <code>&lt;audio controls loop playsinline&gt;</code>；</li><li>(3) 支援預設整輪 <code>loop</code> 開關、<code>0.8x / 1.0x / 1.15x / 1.3x</code> 倍速按鈕（<code>preservesPitch = true</code>）、<code>timeupdate</code> 章節時間軸即時高亮與「⏮ 上一句 / ⏭ 下一句」跳轉、<code>stopAllAudioLoops(&#x27;lockscreen&#x27;)</code> 防搶音、<code>MediaSession</code>（含 <code>setPositionState</code>）線控及 <code>URL.revokeObjectURL()</code> 釋放記憶體；版本浮水印更新為 <code>第009版 2026/11/29 17:30</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第008版</span>
+                <span class="changelog-date">2026/11/29 17:11</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>深層強制更新膠囊 × 相機置頂關閉鈕 × 手機窄螢幕溢出修正 × 背景語音恢復</strong></div><ul class="changelog-items"><li>(1) 將 <code>#versionWatermark</code> 升級為可互動 <code>&lt;button type=&quot;button&quot;&gt;</code> 膠囊按鈕，點擊執行 <code>triggerDeepForceUpdate()</code> 清除 <code>Cache Storage</code> 與解除 Service Worker（保留 <code>localStorage</code> 設定與同步資料），附 <code>?_v=</code> 強制重載並於載入後透過 <code>checkForceUpdateResult()</code> 回報最新狀態；</li><li>(2) 將 <code>#cameraModal</code> 標題列改為 <code>position: sticky; top: 0;</code> 並設置 <code>44x44px</code> 圓形固定 <code>.camera-close-btn</code>（<code>✕</code>），點擊立即中止所有相機／麥克風串流並清空暫存返回主頁；</li><li>(3) 針對 <code>.hearing-console</code>、<code>.voice-quality-bar</code>、<code>.voice-select-row .select-input</code> 與 <code>input[type=&quot;range&quot;]</code> 加入 <code>min-width: 0</code> / <code>max-width: 100%</code> / <code>box-sizing: border-box</code> 與 <code>flex-wrap: wrap</code>，徹底解決 <code>360px–430px</code> 手機右側溢出問題；</li><li>(4) 新增 <code>syncMediaPlaybackState()</code> 與 <code>setupVisibilityAudioRecovery()</code> 監聽 <code>visibilitychange</code> 與定時喚醒暫停的 <code>speechSynthesis</code>，於鎖屏或切回前景時自動恢復目前曲目並防重複排程；版本浮水印更新為 <code>第008版 2026/11/29 17:11</code>。</li></ul>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第007版</span>
+                <span class="changelog-date">2026/11/29 16:51</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc"><strong>P0 穩定性修復 × 故事優先多模態流程 × 耳機控制台整合</strong>：建立統一音訊／計時器排程中樞 <code>stopAllAudioLoops</code> 與 <code>playToken</code>、修復切換情境殘留題目與動態 <code>MediaSession</code> 鎖屏耳機按鍵派發；升級 <code>syncFromCloud()</code> 支援內建情境雲端資料合併與跨裝置刪除對齊、<code>gasPost</code> 加入 60 秒 <code>AbortController</code> 逾時保護、<code>startCameraStream</code> 關閉中斷防護與 <code>buildPairShortTip</code> 35 字精簡鎖定；將所有耳機播放模式整合至「🎧 耳機聽力」單一控制台並採用可摺疊細部設定與頂部大播放鍵；精簡情境列 <code>⋯ 管理</code> 選單，並推出「📷 先看圖分析情境故事（<code>analyzeSceneStory</code>）➔ 語音／文字微調定案 ➔ 生成字卡」及「📖 情境故事與 AI 擴充工作台（<code>expandScenarioStory</code> 不重複追加字卡／重寫對話）」；同步升級 <code>GAS.txt</code> 至 v007（含 <code>Scenarios</code> 第 7 欄 <code>storyBriefJson</code> 與 <code>Dialogs</code> JSON 安全防截斷）；版本浮水印更新為 <code>第007版</code>。</div>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第006版</span>
+                <span class="changelog-date">2026/11/29 16:13</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc">聽力體驗與雙 AI 規範升級：重構 20 句 A/B 對話語音為「一問一答配對回合（A問B答英文兩遍微區分音調 ➔ 中文翻譯 ➔ 25–35字極簡重點 <code>shortTip</code>）」，全部 10 組播完自動回到第 1 句循環；新增高自然度神經網路語音自動推薦、英／中發音人下拉選擇與試聽按鈕、及英文（<code>0.7x–1.3x</code>）／中文（<code>0.8x–1.5x</code>）獨立語速滑桿；同步寫入完整 GAS v006 後端程式碼至 <code>GAS.txt</code>，並於區塊三正式寫入「雙 AI 協作與自動化開發核心規範」；版本浮水印更新為 <code>第006版</code>。</div>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第005版</span>
+                <span class="changelog-date">2026/11/29 15:53</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc">實戰體驗全面升級：新增 <code>enumerateDevices()</code> 廣角多鏡頭切換（<code>鏡頭 1 / 2 / 3</code>＋最小 <code>zoom</code>）、<code>object-fit: contain</code> 等比預覽＋中央十字準星＋拍後 1.2 秒原位疊加核對層消除拍攝落差；支援 <code>10 / 20 / 30 / 50</code> 組場景單字例句生成（<code>targetCount</code>）；新增「🎧 耳機聽力迴圈控制台」含四段獨立次數之「單字＋例句交替迴圈（全部自動回到第1題循環）」與「20 句 A/B 情境對話生成（<code>generateDialog</code>）＆ 逐句問答深度解析循環播放」；版本浮水印更新為 <code>第005版</code>。</div>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第004版</span>
+                <span class="changelog-date">2026/11/29 15:31</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc">GAS v004 全協定對齊與 AI 情境共創升級：新增「✨ AI 共創情境」討論視窗（對接 <code>scenarioDiscuss</code> 多輪討論與定案生成＋<code>chatHistory</code> 延續）；完全對齊 GAS v004 資料欄位（<code>cards</code>、<code>meaning</code>、<code>example</code>、<code>note</code>、<code>starred</code>、<code>toggleStar</code>、<code>deleteScenario.scenarioId</code>、<code>analyzeYoutube</code>、<code>chat</code> 回傳格式、<code>analyzeScene</code> Data URL＋<code>focusTag</code>＋<code>sceneTitle</code>）；版本浮水印更新為 <code>第004版</code>。</div>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第003版</span>
+                <span class="changelog-date">2026/11/29 15:12</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc">核心升級：內建 <code>DEFAULT_GAS_URL</code> 串接 Google Sheets 雙向雲端同步（CORS <code>text/plain</code> + <code>redirect: &#x27;follow&#x27;</code>）與安全 AI 中繼（免重複填 API Key）；新增「📷 場景拍攝」多模態相機工作台（支援拍照最多 10 張、1 分鐘每 5 秒輕量抽幀、Canvas ≤1024px / JPEG ≤150KB 壓縮、零本機儲存與自動釋放鏡頭記憶體）；版本浮水印更新為 <code>第003版</code>。</div>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第002版</span>
+                <span class="changelog-date">2026/11/29 14:46</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc">體驗優化：將版本浮水印統一固定於畫面左下角（<code>bottom: 12px; left: 12px;</code>）並由 <code>app.js</code> 同步渲染時間；鎖定行動裝置 Viewport 與 CSS／JS 防雙指縮放及雙擊放大機制，確保快速操作與字卡翻轉不跑版。</div>
+            </div>
+          </div>
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第001版</span>
+                <span class="changelog-date">2026/11/29 14:14</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-desc">新專案初始化：建立 <code>.gitignore</code>、雙檔同步開發規範（<code>GEMINI.md</code>、<code>PROJECT_ARCHITECTURE.md</code>）、高對比深色 RWD 主介面（<code>index.html</code>、<code>style.css</code>）、動態情境庫（<code>scenarios.js</code>）與語音對話／字卡／耳機輪播／YouTube 匯入核心引擎（<code>app.js</code>）。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer changelog-modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="footerCloseChangelogBtn">關閉</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Tap-to-Lookup Word Popover (v014, z-index: 900) -->
   <div class="word-lookup-popover" id="wordLookupPopover" role="dialog" aria-label="單字即時查詢" hidden>
     <div class="word-popover-head">
@@ -1360,16 +1576,7 @@
   <!-- Shared Local Voice Playback Element (v013B) -->
   <audio id="shadowPlaybackAudio" preload="none" hidden></audio>
 
-  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v014) -->
-  <button
-    type="button"
-    class="version-watermark"
-    id="versionWatermark"
-    title="點擊執行深層強制更新（清除快取並重新載入最新版）"
-    aria-label="系統版本資訊，點擊執行深層強制更新"
-  >
-    第014版 2026/11/29 19:26
-  </button>
+
 
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
@@ -1377,7 +1584,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第014版";
+      var ver = params.get("ver") || "第015版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)

@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第014版",
-    updatedAt: "2026/11/29 19:26"
+    version: "第015版",
+    updatedAt: "2026/11/29 19:35"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -9310,6 +9310,8 @@
       if (ev.key === "Escape") {
         if ($("wordLookupPopover") && !$("wordLookupPopover").hidden) {
           closeWordPopover();
+        } else if ($("changelogModal") && !$("changelogModal").hidden) {
+          closeChangelogModal();
         } else if ($("shadowPracticeModal") && !$("shadowPracticeModal").hidden) {
           closeShadowPracticeModal();
         } else if (state.isFollowFullscreen) {
@@ -9653,6 +9655,19 @@
       watermark.addEventListener("click", triggerDeepForceUpdate);
     }
 
+    const openChangelogBtn = $("openChangelogBtn");
+    if (openChangelogBtn) {
+      openChangelogBtn.addEventListener("click", openChangelogModal);
+    }
+    const closeChangelogModalBtn = $("closeChangelogModalBtn");
+    if (closeChangelogModalBtn) {
+      closeChangelogModalBtn.addEventListener("click", closeChangelogModal);
+    }
+    const footerCloseChangelogBtn = $("footerCloseChangelogBtn");
+    if (footerCloseChangelogBtn) {
+      footerCloseChangelogBtn.addEventListener("click", closeChangelogModal);
+    }
+
     // Close modals when clicking backdrop (camera modal & shadow modal must stop tracks!)
     document.querySelectorAll(".modal-backdrop").forEach(function (backdrop) {
       backdrop.addEventListener("click", function (ev) {
@@ -9699,9 +9714,19 @@
   function renderVersionWatermark() {
     const watermark = $("versionWatermark");
     if (watermark) {
-      watermark.textContent = APP_META.version + " " + APP_META.updatedAt;
-      watermark.title = "點擊執行深層強制更新（清除快取並重新載入最新版）";
+      watermark.textContent = APP_META.version;
+      watermark.title = APP_META.version + " " + APP_META.updatedAt + " · 點擊執行深層強制更新（清除快取並重新載入最新版）";
     }
+  }
+
+  function openChangelogModal() {
+    openModal("changelogModal");
+    const body = document.querySelector(".changelog-modal-body");
+    if (body) body.scrollTop = 0;
+  }
+
+  function closeChangelogModal() {
+    closeModal("changelogModal");
   }
 
   function checkForceUpdateResult() {
