@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第013B版",
-    updatedAt: "2026/11/29 19:17"
+    version: "第014版",
+    updatedAt: "2026/11/29 19:26"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -315,6 +315,26 @@
       }
     },
 
+    // v014 Pattern Substitution Drill, Word Lookup Popover & Chat Summary
+    patternDrill: {
+      sets: [],
+      setIdx: 0,
+      roundIdx: 0,
+      revealed: false,
+      isListening: false,
+      rec: null,
+      sessionId: 0
+    },
+    wordPopover: {
+      word: "",
+      phonetic: "",
+      meaningZh: "",
+      exampleEn: "",
+      exampleZh: "",
+      anchorEl: null
+    },
+    chatSummaryItems: [],
+
     // v009 Unified Console Sub-Mode & Native <audio loop> Lock-Screen Player
     consoleMode: "alt", // "alt" | "dialog" | "carousel"
     isFollowFullscreen: false,
@@ -426,6 +446,18 @@
           cloned.weaknesses = window.ScenarioLibrary.normalizeWeaknesses(ov.weaknesses);
         } else {
           cloned.weaknesses = [];
+        }
+        if (Array.isArray(ov.addedItems) && ov.addedItems.length > 0) {
+          const existingWords = new Set(
+            cloned.items.map(function (it) { return String(it.word || "").toLowerCase(); })
+          );
+          ov.addedItems.forEach(function (rawIt, idx) {
+            const normIt = window.ScenarioLibrary.normalizeItem(rawIt, cloned.items.length + idx, cloned.id.slice(0, 8));
+            if (normIt && !existingWords.has(normIt.word.toLowerCase())) {
+              existingWords.add(normIt.word.toLowerCase());
+              cloned.items.push(normIt);
+            }
+          });
         }
         if (Array.isArray(ov.starredIds)) {
           cloned.items.forEach(function (it) {
@@ -561,17 +593,30 @@
           return it.id || it.word.toLowerCase();
         });
       const weaknesses = Array.isArray(sc.weaknesses) ? sc.weaknesses : [];
+      const defaultDef = ((window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || []).find(function (d) {
+        return d.id === sc.id;
+      });
+      const defaultWordSet = new Set(
+        ((defaultDef && defaultDef.items) || []).map(function (it) {
+          return String(it.word || "").toLowerCase();
+        })
+      );
+      const addedItems = (sc.items || []).filter(function (it) {
+        return it && it.word && !defaultWordSet.has(String(it.word).toLowerCase());
+      });
       if (
         (Array.isArray(sc.chatHistory) && sc.chatHistory.length > 0) ||
         sc.storyBrief ||
         starredIds.length > 0 ||
-        weaknesses.length > 0
+        weaknesses.length > 0 ||
+        addedItems.length > 0
       ) {
         map[sc.id] = {
           chatHistory: sc.chatHistory || [],
           storyBrief: sc.storyBrief || null,
           starredIds: starredIds,
-          weaknesses: weaknesses
+          weaknesses: weaknesses,
+          addedItems: addedItems
         };
       }
     });
@@ -819,6 +864,16 @@
             base.dialog = cloudMatch.dialog;
             saveDialogToCache(b.id, cloudMatch.dialog);
           }
+          const baseWordSet = new Set(
+            (base.items || []).map(function (it) { return String(it.word || "").toLowerCase(); })
+          );
+          (cloudMatch.items || []).forEach(function (cit) {
+            const cw = String((cit && cit.word) || "").toLowerCase();
+            if (cw && !baseWordSet.has(cw)) {
+              baseWordSet.add(cw);
+              base.items.push(Object.assign({}, cit));
+            }
+          });
           const cloudStarWords = new Set(
             (cloudMatch.items || [])
               .filter(function (it) { return it.starred; })
@@ -1122,6 +1177,9 @@
     }
     if (exceptOwner !== "shadowPlayback") {
       stopShadowPlayback();
+    }
+    if (exceptOwner !== "patternDrill") {
+      stopPatternDrillSpeech();
     }
     if (exceptOwner !== "altLoop" && state.altLoop.status !== "idle") {
       if (pauseOthers && state.altLoop.status === "playing") {
@@ -1597,6 +1655,8 @@
     stopRepeatPronounce();
     stopShadowCapture({ silent: true });
     stopShadowPlayback();
+    stopPatternDrillSpeech();
+    closeWordPopover();
     state.altLoop.queue = [];
     state.altLoop.currentIndex = 0;
     state.dialogPlayer.currentIndex = 0;
@@ -1607,6 +1667,7 @@
     initSpeakRoleplayForTopic(false);
     renderChatPromptChips();
     renderFlashcardSection();
+    initPatternDrillForActiveScenario();
     renderWeaknessPanels();
     renderAltLoopUI();
     renderDialogSection();
@@ -1643,6 +1704,8 @@
     }
     stopShadowCapture({ silent: true });
     stopShadowPlayback();
+    stopPatternDrillSpeech();
+    closeWordPopover();
 
     updateMiniPlayerBar();
   }
@@ -3326,6 +3389,706 @@
     renderWeaknessListInto($("cardWeaknessList"), list);
   }
 
+  // =========================================================================
+  // v014 Shared Scenario Card Appender, Tap-to-Lookup Popover, Chat Summary & Pattern Drill
+  // =========================================================================
+  function appendItemsToActiveScenario(rawItems) {
+    const scenario = getActiveScenario();
+    const lib = window.ScenarioLibrary;
+    if (!scenario || !Array.isArray(rawItems) || !rawItems.length) {
+      return { added: 0, skipped: 0 };
+    }
+    if (!Array.isArray(scenario.items)) scenario.items = [];
+
+    const existingWords = new Set(
+      scenario.items.map(function (it) {
+        return String(it.word || "").toLowerCase().trim();
+      })
+    );
+
+    let added = 0;
+    let skipped = 0;
+    rawItems.forEach(function (raw, idx) {
+      const candidate =
+        lib && typeof lib.normalizeItem === "function"
+          ? lib.normalizeItem(raw, scenario.items.length + idx, scenario.id.slice(0, 8))
+          : null;
+      if (!candidate || !candidate.word) return;
+      const key = candidate.word.toLowerCase().trim();
+      if (existingWords.has(key)) {
+        skipped += 1;
+        return;
+      }
+      existingWords.add(key);
+      scenario.items.push(candidate);
+      added += 1;
+    });
+
+    if (added > 0) {
+      if (scenario.source === "builtin") {
+        saveBuiltinOverrides();
+      } else {
+        saveCustomScenarios();
+      }
+      renderScenarioBar();
+      renderFlashcardSection();
+      if (state.altLoop.status === "idle") {
+        buildAltLoopQueue();
+        renderAltLoopUI();
+      }
+      if (state.player.status === "idle") {
+        rebuildPlayerQueue();
+      }
+      pushScenarioToCloud(scenario);
+    }
+    return { added: added, skipped: skipped };
+  }
+
+  const COMMON_MINI_DICT = {
+    menu: { p: "/ˈmɛnjuː/", zh: "菜單" },
+    order: { p: "/ˈɔːrdər/", zh: "點餐；訂單" },
+    water: { p: "/ˈwɔːtər/", zh: "水" },
+    coffee: { p: "/ˈkɔːfi/", zh: "咖啡" },
+    tea: { p: "/tiː/", zh: "茶" },
+    bill: { p: "/bɪl/", zh: "帳單" },
+    check: { p: "/tʃɛk/", zh: "帳單；檢查" },
+    please: { p: "/pliːz/", zh: "請；麻煩" },
+    thank: { p: "/θæŋk/", zh: "感謝" },
+    thanks: { p: "/θæŋks/", zh: "謝謝" },
+    excuse: { p: "/ɪkˈskjuːz/", zh: "不好意思；借過" },
+    station: { p: "/ˈsteɪʃən/", zh: "車站" },
+    turn: { p: "/tɜːrn/", zh: "轉彎；輪到" },
+    left: { p: "/lɛft/", zh: "左邊" },
+    right: { p: "/raɪt/", zh: "右邊；正確的" },
+    straight: { p: "/streɪt/", zh: "直走；筆直地" },
+    corner: { p: "/ˈkɔːrnər/", zh: "轉角、街角" },
+    minutes: { p: "/ˈmɪnɪts/", zh: "分鐘" },
+    walk: { p: "/wɔːk/", zh: "走路" },
+    hungry: { p: "/ˈhʌŋɡri/", zh: "肚子餓的" },
+    tired: { p: "/ˈtaɪərd/", zh: "疲倦的" },
+    happy: { p: "/ˈhæpi/", zh: "開心的" },
+    brush: { p: "/brʌʃ/", zh: "刷（牙／頭髮）" },
+    teeth: { p: "/tiːθ/", zh: "牙齒" },
+    wash: { p: "/wɑːʃ/", zh: "洗" },
+    hands: { p: "/hændz/", zh: "雙手" },
+    shoes: { p: "/ʃuːz/", zh: "鞋子" },
+    toys: { p: "/tɔɪz/", zh: "玩具" },
+    sleep: { p: "/sliːp/", zh: "睡覺" },
+    bed: { p: "/bɛd/", zh: "床" },
+    breakfast: { p: "/ˈbrɛkfəst/", zh: "早餐" },
+    lunch: { p: "/lʌntʃ/", zh: "午餐" },
+    dinner: { p: "/ˈdɪnər/", zh: "晚餐" },
+    salad: { p: "/ˈsæləd/", zh: "沙拉" },
+    chicken: { p: "/ˈtʃɪkɪn/", zh: "雞肉" },
+    price: { p: "/praɪs/", zh: "價格" },
+    size: { p: "/saɪz/", zh: "尺寸" },
+    color: { p: "/ˈkʌlər/", zh: "顏色" },
+    card: { p: "/kɑːrd/", zh: "卡片；信用卡" },
+    cash: { p: "/kæʃ/", zh: "現金" },
+    bag: { p: "/bæɡ/", zh: "袋子、提袋" },
+    receipt: { p: "/rɪˈsiːt/", zh: "收據、發票" },
+    slowly: { p: "/ˈsloʊli/", zh: "慢慢地" },
+    again: { p: "/əˈɡɛn/", zh: "再一次" },
+    help: { p: "/hɛlp/", zh: "幫忙、協助" },
+    need: { p: "/niːd/", zh: "需要" },
+    want: { p: "/wɑːnt/", zh: "想要" },
+    would: { p: "/wʊd/", zh: "（禮貌語氣）想要／願意" },
+    could: { p: "/kʊd/", zh: "（禮貌請求）可以…嗎" },
+    where: { p: "/wɛr/", zh: "在哪裡" },
+    special: { p: "/ˈspɛʃəl/", zh: "特餐；特別的" },
+    delicious: { p: "/dɪˈlɪʃəs/", zh: "美味的、好吃的" },
+    careful: { p: "/ˈkɛrfəl/", zh: "小心的" },
+    share: { p: "/ʃɛr/", zh: "分享" },
+    breath: { p: "/brɛθ/", zh: "呼吸" },
+    sweet: { p: "/swiːt/", zh: "甜美的；貼心的" },
+    sweetie: { p: "/ˈswiːti/", zh: "寶貝、親愛的" },
+    dreams: { p: "/driːmz/", zh: "夢" },
+    practice: { p: "/ˈpræktɪs/", zh: "練習" },
+    naturally: { p: "/ˈnætʃərəli/", zh: "自然地、道地地" },
+    welcome: { p: "/ˈwɛlkəm/", zh: "歡迎" },
+    ready: { p: "/ˈrɛdi/", zh: "準備好的" },
+    together: { p: "/təˈɡɛðər/", zh: "一起" },
+    rinse: { p: "/rɪns/", zh: "漱口；沖洗" },
+    mouth: { p: "/maʊθ/", zh: "嘴巴" },
+    table: { p: "/ˈteɪbəl/", zh: "餐桌；桌子" },
+    backpack: { p: "/ˈbækpæk/", zh: "書包、背包" },
+    umbrella: { p: "/ʌmˈbrɛlə/", zh: "雨傘" },
+    library: { p: "/ˈlaɪbreri/", zh: "圖書館" },
+    weather: { p: "/ˈwɛðər/", zh: "天氣" },
+    playground: { p: "/ˈpleɪɡraʊnd/", zh: "操場、遊戲場" },
+    favorite: { p: "/ˈfeɪvərɪt/", zh: "最喜歡的" },
+    vegetables: { p: "/ˈvɛdʒtəbəlz/", zh: "蔬菜、青菜" },
+    fruit: { p: "/fruːt/", zh: "水果" },
+    proud: { p: "/praʊd/", zh: "驕傲的、以…為榮" },
+    awesome: { p: "/ˈɔːsəm/", zh: "超棒的" },
+    napkins: { p: "/ˈnæpkɪnz/", zh: "餐巾紙" },
+    change: { p: "/tʃeɪndʒ/", zh: "零錢；改變" },
+    ice: { p: "/aɪs/", zh: "冰塊" },
+    hot: { p: "/hɑːt/", zh: "熱的" },
+    cold: { p: "/koʊld/", zh: "冰的、冷的" },
+    big: { p: "/bɪɡ/", zh: "大的" },
+    small: { p: "/smɔːl/", zh: "小的" }
+  };
+
+  function lookupWordLocal(rawWord, sentenceEn, sentenceZh, bubbleVocab) {
+    const clean = String(rawWord || "").trim();
+    const lower = clean.toLowerCase().replace(/^'+|'+$/g, "");
+    const singular = lower.endsWith("s") && lower.length > 3 ? lower.slice(0, -1) : lower;
+
+    // 1. Check bubble vocab first
+    if (Array.isArray(bubbleVocab)) {
+      const hitV = bubbleVocab.find(function (v) {
+        const vw = String((v && v.word) || "").toLowerCase();
+        return vw === lower || vw.split(/\s+/).includes(lower);
+      });
+      if (hitV) {
+        return {
+          word: clean,
+          phonetic: hitV.phonetic || (COMMON_MINI_DICT[lower] && COMMON_MINI_DICT[lower].p) || "",
+          meaningZh: hitV.meaningZh || hitV.meaning || "對話重點詞彙",
+          exampleEn: sentenceEn || "",
+          exampleZh: sentenceZh || ""
+        };
+      }
+    }
+
+    // 2. Check active scenario & all scenarios items
+    const active = getActiveScenario();
+    const pool = (active ? active.items || [] : []).concat(
+      state.scenarios.reduce(function (acc, sc) {
+        return sc && sc !== active ? acc.concat(sc.items || []) : acc;
+      }, [])
+    );
+    const hitItem = pool.find(function (it) {
+      const iw = String((it && it.word) || "").toLowerCase();
+      return iw === lower || iw === singular || iw.split(/\s+/).includes(lower);
+    });
+    if (hitItem) {
+      return {
+        word: clean,
+        phonetic: hitItem.phonetic || (COMMON_MINI_DICT[lower] && COMMON_MINI_DICT[lower].p) || "",
+        meaningZh:
+          hitItem.word.toLowerCase() === lower
+            ? hitItem.meaningZh
+            : (COMMON_MINI_DICT[lower] && COMMON_MINI_DICT[lower].zh) ||
+              (hitItem.meaningZh + "（出自：" + hitItem.word + "）"),
+        exampleEn: sentenceEn || hitItem.exampleEn || "",
+        exampleZh: sentenceZh || hitItem.exampleZh || ""
+      };
+    }
+
+    // 3. Built-in high-frequency mini-dictionary
+    const dictHit = COMMON_MINI_DICT[lower] || COMMON_MINI_DICT[singular];
+    if (dictHit) {
+      return {
+        word: clean,
+        phonetic: dictHit.p || "",
+        meaningZh: dictHit.zh,
+        exampleEn: sentenceEn || "",
+        exampleZh: sentenceZh || ""
+      };
+    }
+
+    // 4. Context fallback (zero forced API cost)
+    return {
+      word: clean,
+      phonetic: "",
+      meaningZh: sentenceZh
+        ? "對話實用詞彙｜句意參考：" + sentenceZh
+        : "對話實用詞彙（可點下方加入本情境字卡持續練習）",
+      exampleEn: sentenceEn || "",
+      exampleZh: sentenceZh || ""
+    };
+  }
+
+  function closeWordPopover() {
+    const pop = $("wordLookupPopover");
+    if (pop) pop.hidden = true;
+    state.wordPopover.anchorEl = null;
+  }
+
+  function openWordPopover(anchorEl, rawWord, sentenceEn, sentenceZh, bubbleVocab) {
+    const pop = $("wordLookupPopover");
+    if (!pop || !anchorEl || !rawWord) return;
+
+    const info = lookupWordLocal(rawWord, sentenceEn, sentenceZh, bubbleVocab);
+    state.wordPopover = Object.assign({}, info, { anchorEl: anchorEl });
+
+    if ($("wordPopoverWord")) $("wordPopoverWord").textContent = info.word;
+    if ($("wordPopoverPhonetic")) {
+      $("wordPopoverPhonetic").textContent = info.phonetic || "";
+      $("wordPopoverPhonetic").hidden = !info.phonetic;
+    }
+    if ($("wordPopoverMeaning")) $("wordPopoverMeaning").textContent = info.meaningZh;
+
+    const active = getActiveScenario();
+    const alreadyInScenario = Boolean(
+      active &&
+        (active.items || []).some(function (it) {
+          return String(it.word || "").toLowerCase() === info.word.toLowerCase();
+        })
+    );
+    if ($("wordPopoverAddCardBtn")) {
+      $("wordPopoverAddCardBtn").textContent = alreadyInScenario ? "✅ 已在本情境字卡" : "➕ 收入本情境字卡";
+      $("wordPopoverAddCardBtn").disabled = alreadyInScenario;
+    }
+
+    pop.hidden = false;
+    pop.style.left = "12px";
+    pop.style.top = "12px";
+
+    const rect = anchorEl.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    const vw = window.innerWidth || 375;
+    const vh = window.innerHeight || 812;
+    const margin = 12;
+
+    let left = rect.left + rect.width / 2 - popRect.width / 2;
+    left = Math.max(margin, Math.min(vw - popRect.width - margin, left));
+
+    let top = rect.bottom + 8;
+    if (top + popRect.height > vh - margin) {
+      top = Math.max(margin, rect.top - popRect.height - 8);
+    }
+
+    pop.style.left = Math.round(left) + "px";
+    pop.style.top = Math.round(top) + "px";
+  }
+
+  function renderTappableEnglishText(containerEl, text, sentenceZh, bubbleVocab) {
+    if (!containerEl) return;
+    const content = String(text || "");
+    containerEl.innerHTML = "";
+    const regex = /([A-Za-z]+(?:['’\-][A-Za-z]+)*)|([^A-Za-z]+)/g;
+    let m;
+    while ((m = regex.exec(content)) !== null) {
+      if (m[1]) {
+        const wordStr = m[1];
+        const span = document.createElement("span");
+        span.className = "tap-word";
+        span.setAttribute("role", "button");
+        span.setAttribute("tabindex", "0");
+        span.title = "點擊查單字發音與收入字卡";
+        span.textContent = wordStr;
+        const handleOpen = function (ev) {
+          ev.stopPropagation();
+          openWordPopover(span, wordStr, content, sentenceZh, bubbleVocab);
+        };
+        span.addEventListener("click", handleOpen);
+        span.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            handleOpen(ev);
+          }
+        });
+        containerEl.appendChild(span);
+      } else if (m[2]) {
+        containerEl.appendChild(document.createTextNode(m[2]));
+      }
+    }
+  }
+
+  // =========================================================================
+  // v014 Post-Chat 3-5 Key Sentence Summary Card (Zero Extra API)
+  // =========================================================================
+  function buildChatSummaryItems() {
+    const collected = [];
+    const seen = new Set();
+    const pushItem = function (en, zh, note) {
+      const cleanEn = String(en || "").trim();
+      if (!cleanEn || cleanEn.length < 4) return;
+      const key = cleanEn.toLowerCase().replace(/[^a-z0-9\s]+/g, "").replace(/\s+/g, " ").trim();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      collected.push({
+        word: cleanEn,
+        meaningZh: String(zh || "本次對話實用句型").trim(),
+        exampleEn: cleanEn,
+        exampleZh: String(zh || "本次對話實用句型").trim(),
+        partOfSpeech: "sentence",
+        note: note || "📋 對話小結句型"
+      });
+    };
+
+    const history = Array.isArray(state.chatHistory) ? state.chatHistory : [];
+    // 1. Prioritize gentle corrections (highest learning leverage)
+    history.forEach(function (msg) {
+      if (msg && msg.role === "user" && msg.correction && msg.correction.betterEn) {
+        pushItem(msg.correction.betterEn, msg.correction.reasonZh || "更自然的表達說法", "✨ 更自然說法");
+      }
+    });
+
+    // 2. Prioritize Chinese rescue replies & recent AI replies / examples
+    for (let i = history.length - 1; i >= 0 && collected.length < 5; i -= 1) {
+      const msg = history[i];
+      if (!msg || msg.role !== "ai" || !msg.structured) continue;
+      const d = ensureStructuredResponse(msg.structured);
+      if (d.isZhRescue && d.replyEn) {
+        pushItem(d.replyEn, d.replyZh, "🇹🇼➔🇺🇸 卡詞救命句");
+      }
+    }
+
+    for (let i = history.length - 1; i >= 0 && collected.length < 5; i -= 1) {
+      const msg = history[i];
+      if (!msg || msg.role !== "ai" || !msg.structured) continue;
+      const d = ensureStructuredResponse(msg.structured);
+      if (d.replyEn && d.replyEn.indexOf("Welcome! Tap the microphone") === -1) {
+        pushItem(d.replyEn, d.replyZh, "💬 對話重點回覆");
+      }
+      if (collected.length < 5 && d.exampleEn) {
+        pushItem(d.exampleEn, d.exampleZh, "💬 對話延伸例句");
+      }
+    }
+
+    // 3. Top up to at least 3 items from active scenario if chat just started
+    const active = getActiveScenario();
+    if (collected.length < 3 && active && Array.isArray(active.items)) {
+      active.items.forEach(function (it) {
+        if (collected.length < 5 && it && (it.exampleEn || it.word)) {
+          pushItem(it.exampleEn || it.word, it.exampleZh || it.meaningZh, "📌 情境核心句型");
+        }
+      });
+    }
+
+    return collected.slice(0, 5);
+  }
+
+  function openChatSummaryCard() {
+    const card = $("chatSummaryCard");
+    const listEl = $("chatSummaryList");
+    if (!card || !listEl) return;
+
+    const items = buildChatSummaryItems();
+    state.chatSummaryItems = items;
+    listEl.innerHTML = "";
+
+    items.forEach(function (it, idx) {
+      const row = createEl("div", "chat-summary-item");
+      row.appendChild(createEl("div", "chat-summary-en", (idx + 1) + ". " + it.word));
+      row.appendChild(createEl("div", "chat-summary-zh", it.meaningZh));
+
+      const acts = createEl("div", "chat-summary-item-actions");
+      const spkBtn = createEl("button", "btn btn-outline btn-sm", "🔊 發音");
+      spkBtn.type = "button";
+      spkBtn.addEventListener("click", function () {
+        speakQuick(it.word, "en-US");
+      });
+      const shBtn = createEl("button", "btn btn-cyan btn-sm", "🎤 跟讀");
+      shBtn.type = "button";
+      shBtn.addEventListener("click", function () {
+        openShadowPracticeModal(it.word, it.meaningZh, { title: "📋 重點句型跟讀挑戰" });
+      });
+      acts.appendChild(spkBtn);
+      acts.appendChild(shBtn);
+      row.appendChild(acts);
+      listEl.appendChild(row);
+    });
+
+    card.hidden = false;
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function saveChatSummaryToScenario() {
+    const items = state.chatSummaryItems || [];
+    if (!items.length) {
+      showToast("目前沒有可儲存的小結句型", "warn");
+      return;
+    }
+    const res = appendItemsToActiveScenario(items);
+    if (res.added > 0) {
+      showToast("💾 已將 " + res.added + " 句重點句型存入本情境字卡並同步雲端！", "success");
+    } else {
+      showToast("這 " + items.length + " 句皆已存在於本情境字卡中囉！", "warn");
+    }
+  }
+
+  // =========================================================================
+  // v014 Core Pattern Substitution Rapid-Fire Drill (Muscle Memory)
+  // =========================================================================
+  const UNIVERSAL_PATTERN_SETS = [
+    {
+      name: "點餐萬用句型",
+      before: "Can I get ",
+      after: ", please?",
+      rounds: [
+        { slotEn: "a cup of water", promptZh: "一杯水" },
+        { slotEn: "an iced coffee", promptZh: "一杯冰咖啡" },
+        { slotEn: "the menu", promptZh: "菜單" },
+        { slotEn: "some extra napkins", promptZh: "多一點餐巾紙" },
+        { slotEn: "the bill", promptZh: "帳單（結帳）" }
+      ]
+    },
+    {
+      name: "問路找地點句型",
+      before: "Excuse me, where is ",
+      after: "?",
+      rounds: [
+        { slotEn: "the train station", promptZh: "火車站" },
+        { slotEn: "the restroom", promptZh: "洗手間" },
+        { slotEn: "the bus stop", promptZh: "公車站" },
+        { slotEn: "the nearest coffee shop", promptZh: "最近的咖啡店" },
+        { slotEn: "the exit", promptZh: "出口" }
+      ]
+    },
+    {
+      name: "禮貌請求句型",
+      before: "Could you help me ",
+      after: ", please?",
+      rounds: [
+        { slotEn: "find this item", promptZh: "找這個商品" },
+        { slotEn: "check the price", promptZh: "確認價格" },
+        { slotEn: "take a photo", promptZh: "拍張照" },
+        { slotEn: "carry this bag", promptZh: "提這個袋子" }
+      ]
+    }
+  ];
+
+  function buildPatternDrillSetsForScenario(scenario) {
+    const sets = [];
+    if (scenario && Array.isArray(scenario.items) && scenario.items.length >= 4) {
+      const sampleItems = scenario.items.slice(0, 5);
+      const isActionList = sampleItems.filter(function (it) {
+        return /\s/.test(String(it.word || "").trim());
+      }).length >= 3;
+
+      if (isActionList) {
+        sets.push({
+          name: scenario.title + " · 核心行動句型",
+          before: "Remember to ",
+          after: " right now.",
+          rounds: sampleItems.map(function (it) {
+            const cleanWord = String(it.word || "").replace(/^time to\s+/i, "").trim();
+            return {
+              slotEn: cleanWord,
+              promptZh: it.meaningZh || cleanWord
+            };
+          })
+        });
+      } else {
+        sets.push({
+          name: scenario.title + " · 核心生活句型",
+          before: "I really need ",
+          after: " today.",
+          rounds: sampleItems.map(function (it) {
+            const w = String(it.word || "").trim();
+            const needsArt = /^[a-z]+$/i.test(w) && !/s$/i.test(w);
+            return {
+              slotEn: needsArt ? "the " + w : w,
+              promptZh: it.meaningZh || w
+            };
+          })
+        });
+      }
+    }
+
+    UNIVERSAL_PATTERN_SETS.forEach(function (u) {
+      sets.push(u);
+    });
+    return sets;
+  }
+
+  function getCurrentPatternRound() {
+    const sets = state.patternDrill.sets || [];
+    if (!sets.length) return null;
+    const setObj = sets[state.patternDrill.setIdx % sets.length];
+    if (!setObj || !setObj.rounds || !setObj.rounds.length) return null;
+    const r = setObj.rounds[state.patternDrill.roundIdx % setObj.rounds.length];
+    const fullEn = (setObj.before || "") + r.slotEn + (setObj.after || "");
+    return {
+      setObj: setObj,
+      round: r,
+      fullEn: fullEn,
+      roundNum: (state.patternDrill.roundIdx % setObj.rounds.length) + 1,
+      totalRounds: setObj.rounds.length
+    };
+  }
+
+  function initPatternDrillForActiveScenario() {
+    const active = getActiveScenario();
+    state.patternDrill.sets = buildPatternDrillSetsForScenario(active);
+    state.patternDrill.setIdx = 0;
+    state.patternDrill.roundIdx = 0;
+    state.patternDrill.revealed = false;
+    renderPatternDrill();
+  }
+
+  function renderPatternDrill(comparisonResult) {
+    const cur = getCurrentPatternRound();
+    if (!cur) return;
+
+    if ($("patternDrillProgressBadge")) {
+      $("patternDrillProgressBadge").textContent =
+        cur.setObj.name + " · 第 " + cur.roundNum + " / " + cur.totalRounds + " 題";
+    }
+    if ($("patternDrillTemplate")) {
+      const tpl = $("patternDrillTemplate");
+      tpl.innerHTML = "";
+      tpl.appendChild(document.createTextNode(cur.setObj.before || ""));
+      const slot = createEl("span", "pattern-drill-slot", state.patternDrill.revealed ? cur.round.slotEn : "______");
+      tpl.appendChild(slot);
+      tpl.appendChild(document.createTextNode(cur.setObj.after || ""));
+    }
+    if ($("patternDrillPromptZh")) {
+      $("patternDrillPromptZh").textContent = "💡 請套入中文提示：「" + cur.round.promptZh + "」";
+    }
+    const tokensEl = $("patternDrillTokens");
+    if (tokensEl) {
+      if (comparisonResult) {
+        tokensEl.hidden = false;
+        renderShadowTokens(tokensEl, cur.fullEn, comparisonResult);
+      } else if (state.patternDrill.revealed) {
+        tokensEl.hidden = false;
+        renderShadowTokens(tokensEl, cur.fullEn, null);
+      } else {
+        tokensEl.hidden = true;
+      }
+    }
+    if ($("patternDrillResultRow") && !comparisonResult) {
+      $("patternDrillResultRow").hidden = true;
+    }
+    if ($("patternDrillMicBtn")) {
+      $("patternDrillMicBtn").classList.toggle("is-recording", state.patternDrill.isListening);
+      $("patternDrillMicBtn").textContent = state.patternDrill.isListening ? "⏹ 停止收音" : "🎤 開口說整句";
+    }
+  }
+
+  function stopPatternDrillSpeech() {
+    state.patternDrill.sessionId += 1;
+    state.patternDrill.isListening = false;
+    if (state.patternDrill.rec) {
+      const r = state.patternDrill.rec;
+      state.patternDrill.rec = null;
+      try {
+        r.onresult = null;
+        r.onerror = null;
+        r.onend = null;
+        r.abort();
+      } catch (_) {}
+    }
+    if ($("patternDrillMicBtn")) {
+      $("patternDrillMicBtn").classList.remove("is-recording");
+      $("patternDrillMicBtn").textContent = "🎤 開口說整句";
+    }
+  }
+
+  function startPatternDrillSpeech() {
+    if (state.patternDrill.isListening) {
+      stopPatternDrillSpeech();
+      return;
+    }
+    const cur = getCurrentPatternRound();
+    if (!cur) return;
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      state.patternDrill.revealed = true;
+      renderPatternDrill();
+      speakQuick(cur.fullEn, "en-US");
+      showToast("此瀏覽器不支援語音辨識，已為您示範完整句子發音", "warn");
+      return;
+    }
+
+    stopAllAudioLoops("patternDrill", { pauseOthers: true });
+    const sessionId = ++state.patternDrill.sessionId;
+    state.patternDrill.isListening = true;
+    const rec = new SpeechRec();
+    state.patternDrill.rec = rec;
+    rec.lang = "en-US";
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    let finalTranscript = "";
+    let evaluated = false;
+
+    if ($("patternDrillMicBtn")) {
+      $("patternDrillMicBtn").classList.add("is-recording");
+      $("patternDrillMicBtn").textContent = "⏹ 停止收音";
+    }
+    if ($("patternDrillResultRow")) $("patternDrillResultRow").hidden = false;
+    if ($("patternDrillScoreBadge")) {
+      $("patternDrillScoreBadge").textContent = "🎙️ 請念出完整句子...";
+      $("patternDrillScoreBadge").className = "badge badge-cyan";
+    }
+    if ($("patternDrillRecognizedText")) $("patternDrillRecognizedText").textContent = "聆聽中...";
+    if ($("patternDrillStatusText")) $("patternDrillStatusText").textContent = "";
+
+    const finishEval = function (spoken) {
+      if (evaluated) return;
+      evaluated = true;
+      stopPatternDrillSpeech();
+      state.patternDrill.revealed = true;
+      const result = compareShadowWords(cur.fullEn, spoken);
+      renderPatternDrill(result);
+
+      if ($("patternDrillResultRow")) $("patternDrillResultRow").hidden = false;
+      if ($("patternDrillRecognizedText")) $("patternDrillRecognizedText").textContent = result.spokenText || "—";
+      if ($("patternDrillScoreBadge")) {
+        $("patternDrillScoreBadge").textContent =
+          (result.passed ? "✅ 過關 " : "⚠️ 再練 ") +
+          result.hitCount +
+          " / " +
+          result.totalWords +
+          " (" +
+          result.accuracy +
+          "%)";
+        $("patternDrillScoreBadge").className = "badge " + (result.passed ? "badge-green" : "badge-amber");
+      }
+      if (result.passed) {
+        if ($("patternDrillStatusText")) $("patternDrillStatusText").textContent = "🎉 句型換字流暢過關！點「⏭ 換下一詞」繼續快問快答";
+        showToast("⚡ 換字快問快答過關（" + result.accuracy + "%）！", "success");
+      } else {
+        if ($("patternDrillStatusText")) $("patternDrillStatusText").textContent = "🔥 已標出漏詞，可點「🔊 聽標準句」再說一次";
+        recordWeaknessItem(cur.fullEn, {
+          zh: cur.round.promptZh,
+          source: "shadow",
+          missedWords: result.missedWords,
+          lastAccuracy: result.accuracy,
+          note: "⚡ 句型換字快問快答命中 " + result.accuracy + "%"
+        });
+      }
+    };
+
+    rec.onresult = function (ev) {
+      if (sessionId !== state.patternDrill.sessionId) return;
+      let text = "";
+      let isFinalAny = false;
+      for (let i = 0; i < ev.results.length; i += 1) {
+        if (ev.results[i] && ev.results[i][0]) text += ev.results[i][0].transcript + " ";
+        if (ev.results[i] && ev.results[i].isFinal) isFinalAny = true;
+      }
+      finalTranscript = text.trim();
+      if (finalTranscript && $("patternDrillRecognizedText")) {
+        $("patternDrillRecognizedText").textContent = finalTranscript;
+      }
+      if (isFinalAny && finalTranscript) {
+        finishEval(finalTranscript);
+      }
+    };
+    rec.onerror = function () {
+      if (sessionId !== state.patternDrill.sessionId) return;
+      if (finalTranscript) {
+        finishEval(finalTranscript);
+      } else {
+        stopPatternDrillSpeech();
+        showToast("未偵測到清晰英文語音，請再按一次重試", "warn");
+      }
+    };
+    rec.onend = function () {
+      if (sessionId !== state.patternDrill.sessionId) return;
+      if (!evaluated && finalTranscript) {
+        finishEval(finalTranscript);
+      } else {
+        stopPatternDrillSpeech();
+      }
+    };
+    try {
+      rec.start();
+    } catch (_) {
+      stopPatternDrillSpeech();
+      showToast("麥克風忙碌中，請稍候再試", "warn");
+    }
+  }
+
   function syncHandsFreeUI() {
     const btn = $("speakHandsFreeBtn");
     const banner = $("speakHandsFreeBanner");
@@ -3747,7 +4510,9 @@
       });
       enHead.appendChild(shadowEnBtn);
       enBlock.appendChild(enHead);
-      enBlock.appendChild(createEl("div", "resp-en-text", data.replyEn));
+      const replyEnDiv = createEl("div", "resp-en-text");
+      renderTappableEnglishText(replyEnDiv, data.replyEn, data.replyZh, data.vocab);
+      enBlock.appendChild(replyEnDiv);
       if (data.isZhRescue) {
         const rescueActs = createEl("div", "speak-rescue-actions");
         const repeatRescueBtn = createEl("button", "btn btn-cyan btn-sm", "🎤 跟讀一遍接續對話");
@@ -3802,7 +4567,9 @@
       });
       exHead.appendChild(shadowExBtn);
       exBlock.appendChild(exHead);
-      exBlock.appendChild(createEl("div", "resp-en-text", data.exampleEn));
+      const exEnDiv = createEl("div", "resp-en-text");
+      renderTappableEnglishText(exEnDiv, data.exampleEn, data.exampleZh, data.vocab);
+      exBlock.appendChild(exEnDiv);
       exBlock.appendChild(createEl("div", "resp-zh-text", data.exampleZh));
       wrapper.appendChild(exBlock);
 
@@ -4701,17 +5468,86 @@
   function extractYoutubeId(url) {
     const raw = String(url || "").trim();
     if (!raw) return "";
+    if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) return raw;
     const patterns = [
       /[?&]v=([a-zA-Z0-9_-]{11})/,
       /youtu\.be\/([a-zA-Z0-9_-]{11})/,
       /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
-      /youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/
+      /youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
+      /youtube\.com\/live\/([a-zA-Z0-9_-]{11})/
     ];
     for (let i = 0; i < patterns.length; i += 1) {
       const m = raw.match(patterns[i]);
       if (m && m[1]) return m[1];
     }
     return "";
+  }
+
+  function cleanFetchedYoutubeCaptions(rawText) {
+    const lines = String(rawText || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map(function (l) {
+        return l
+          .replace(/^\s*\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\]?\s*[-–]?\s*/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+      })
+      .filter(function (l) {
+        return Boolean(l) && !/^\d+$/.test(l);
+      });
+    return lines.join("\n");
+  }
+
+  async function fetchYoutubeCcCaptions() {
+    const urlInput = $("ytUrlInput");
+    const fetchBtn = $("ytFetchCcBtn");
+    const url = urlInput ? urlInput.value.trim() : "";
+    const videoId = extractYoutubeId(url);
+    if (!videoId) {
+      showToast("請先貼上有效的 YouTube 影片連結（支援 watch?v= / youtu.be/ / shorts/）", "warn");
+      return;
+    }
+
+    updateYoutubePreviewBanner();
+    const origText = fetchBtn ? fetchBtn.textContent : "📥 抓 CC 字幕";
+    if (fetchBtn) {
+      fetchBtn.disabled = true;
+      fetchBtn.textContent = "⏳ 抓取 CC 中...";
+    }
+
+    const noCcMsg = "此影片沒有開放 CC 字幕，請改用貼上文字";
+    try {
+      const res = await gasPost(
+        {
+          action: "fetchYoutubeCaptions",
+          videoId: videoId,
+          url: url
+        },
+        30000
+      );
+      const captions = cleanFetchedYoutubeCaptions(
+        (res && (res.captions || res.transcript || res.text)) || ""
+      );
+      if (!captions) {
+        showToast(noCcMsg, "warn");
+        return;
+      }
+      if ($("ytTranscriptInput")) {
+        $("ytTranscriptInput").value = captions;
+      }
+      if ($("ytTitleInput") && !$("ytTitleInput").value.trim() && res && res.title) {
+        $("ytTitleInput").value = res.title;
+      }
+      showToast("📥 已抓到公開 CC 字幕並清除時間軸！請點下方解析按鈕生成字卡", "success");
+    } catch (_) {
+      showToast(noCcMsg, "warn");
+    } finally {
+      if (fetchBtn) {
+        fetchBtn.disabled = false;
+        fetchBtn.textContent = origText;
+      }
+    }
   }
 
   function updateYoutubePreviewBanner() {
@@ -8070,6 +8906,64 @@
         toggleHandsFreeMode();
       });
     }
+    // v014 Post-Chat Summary & Tap-to-Lookup Popover Events
+    if ($("chatSummaryBtn")) {
+      $("chatSummaryBtn").addEventListener("click", openChatSummaryCard);
+    }
+    if ($("closeChatSummaryBtn")) {
+      $("closeChatSummaryBtn").addEventListener("click", function () {
+        if ($("chatSummaryCard")) $("chatSummaryCard").hidden = true;
+      });
+    }
+    if ($("refreshChatSummaryBtn")) {
+      $("refreshChatSummaryBtn").addEventListener("click", openChatSummaryCard);
+    }
+    if ($("saveChatSummaryCardsBtn")) {
+      $("saveChatSummaryCardsBtn").addEventListener("click", saveChatSummaryToScenario);
+    }
+    if ($("closeWordPopoverBtn")) {
+      $("closeWordPopoverBtn").addEventListener("click", closeWordPopover);
+    }
+    if ($("wordPopoverSpeakBtn")) {
+      $("wordPopoverSpeakBtn").addEventListener("click", function () {
+        if (state.wordPopover.word) {
+          speakQuick(state.wordPopover.word, "en-US");
+        }
+      });
+    }
+    if ($("wordPopoverAddCardBtn")) {
+      $("wordPopoverAddCardBtn").addEventListener("click", function () {
+        const wp = state.wordPopover;
+        if (!wp || !wp.word) return;
+        const res = appendItemsToActiveScenario([
+          {
+            word: wp.word,
+            phonetic: wp.phonetic || "",
+            meaningZh: wp.meaningZh || "對話重點詞彙",
+            exampleEn: wp.exampleEn || wp.word,
+            exampleZh: wp.exampleZh || wp.meaningZh || "",
+            partOfSpeech: "word",
+            note: "👆 對話點字即時收藏"
+          }
+        ]);
+        if (res.added > 0) {
+          showToast("➕ 已將「" + wp.word + "」收入本情境字卡並同步雲端！", "success");
+        } else {
+          showToast("「" + wp.word + "」已經在本情境字卡中囉！", "warn");
+        }
+        closeWordPopover();
+      });
+    }
+    document.addEventListener("click", function (ev) {
+      const pop = $("wordLookupPopover");
+      if (!pop || pop.hidden) return;
+      if (pop.contains(ev.target)) return;
+      if (ev.target && ev.target.closest && ev.target.closest(".tap-word")) return;
+      closeWordPopover();
+    });
+    if ($("chatMessages")) {
+      $("chatMessages").addEventListener("scroll", closeWordPopover, { passive: true });
+    }
     setupSpeechRecognition();
 
     // Flashcards
@@ -8202,6 +9096,45 @@
       $("shadowPlaybackAudio").addEventListener("pause", function () {
         syncShadowButtonsUI("card");
         syncShadowButtonsUI("modal");
+      });
+    }
+
+    // v014 Core Pattern Substitution Rapid-Fire Drill Events
+    if ($("patternDrillSwitchBtn")) {
+      $("patternDrillSwitchBtn").addEventListener("click", function () {
+        stopPatternDrillSpeech();
+        if (state.patternDrill.sets.length > 0) {
+          state.patternDrill.setIdx = (state.patternDrill.setIdx + 1) % state.patternDrill.sets.length;
+          state.patternDrill.roundIdx = 0;
+          state.patternDrill.revealed = false;
+          renderPatternDrill();
+        }
+      });
+    }
+    if ($("patternDrillMicBtn")) {
+      $("patternDrillMicBtn").addEventListener("click", startPatternDrillSpeech);
+    }
+    if ($("patternDrillListenBtn")) {
+      $("patternDrillListenBtn").addEventListener("click", function () {
+        const cur = getCurrentPatternRound();
+        if (cur) speakQuick(cur.fullEn, "en-US");
+      });
+    }
+    if ($("patternDrillRevealBtn")) {
+      $("patternDrillRevealBtn").addEventListener("click", function () {
+        state.patternDrill.revealed = !state.patternDrill.revealed;
+        renderPatternDrill();
+      });
+    }
+    if ($("patternDrillNextBtn")) {
+      $("patternDrillNextBtn").addEventListener("click", function () {
+        stopPatternDrillSpeech();
+        const cur = getCurrentPatternRound();
+        if (cur) {
+          state.patternDrill.roundIdx = (state.patternDrill.roundIdx + 1) % cur.totalRounds;
+          state.patternDrill.revealed = false;
+          renderPatternDrill();
+        }
       });
     }
 
@@ -8375,7 +9308,9 @@
     }
     document.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") {
-        if ($("shadowPracticeModal") && !$("shadowPracticeModal").hidden) {
+        if ($("wordLookupPopover") && !$("wordLookupPopover").hidden) {
+          closeWordPopover();
+        } else if ($("shadowPracticeModal") && !$("shadowPracticeModal").hidden) {
           closeShadowPracticeModal();
         } else if (state.isFollowFullscreen) {
           toggleFollowFullscreen(false);
@@ -8542,6 +9477,9 @@
 
     // YouTube Parser
     $("ytUrlInput").addEventListener("input", updateYoutubePreviewBanner);
+    if ($("ytFetchCcBtn")) {
+      $("ytFetchCcBtn").addEventListener("click", fetchYoutubeCcCaptions);
+    }
     $("ytSampleBtn").addEventListener("click", function () {
       $("ytUrlInput").value = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
       $("ytTitleInput").value = "YouTube 美式餐廳實戰對話 6 句";
@@ -8750,6 +9688,7 @@
     renderChatPromptChips();
     renderChatMessages();
     renderFlashcardSection();
+    initPatternDrillForActiveScenario();
     renderWeaknessPanels();
     renderAltLoopUI();
     renderDialogSection();

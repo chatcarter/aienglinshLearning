@@ -202,7 +202,7 @@ textarea {
   position: fixed;
   bottom: 12px;
   left: 12px;
-  z-index: 900;
+  z-index: 880;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3233,7 +3233,13 @@ input[type="range"] {
   .speak-rescue-actions .btn,
   .shadow-actions-bar .btn,
   .weakness-item-actions .btn,
-  .live-follow-shadow-btn {
+  .live-follow-shadow-btn,
+  .pattern-drill-actions .btn,
+  .chat-summary-actions .btn,
+  .chat-summary-item-actions .btn,
+  .word-popover-actions .btn,
+  #ytFetchCcBtn,
+  #chatSummaryBtn {
     min-height: 38px;
   }
 
@@ -3379,7 +3385,7 @@ input[type="range"] {
 }
 
 .modal-shadow-backdrop {
-  z-index: 10050;
+  z-index: 950;
 }
 
 .shadow-modal-header {
@@ -3515,6 +3521,230 @@ input[type="range"] {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 2px;
+}
+
+/* =========================================================================
+   v014 Pattern Substitution Drill, Tap-to-Lookup Popover, Chat Summary & YT CC
+   ========================================================================= */
+.tap-word {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 2px;
+  border-bottom: 1px dashed rgba(0, 229, 255, 0.45);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.tap-word:hover,
+.tap-word:focus {
+  background: rgba(0, 229, 255, 0.18);
+  color: var(--cyan);
+  outline: none;
+}
+
+.word-lookup-popover {
+  position: fixed;
+  z-index: 900;
+  width: min(320px, calc(100vw - 24px));
+  background: #20272f;
+  border: 1px solid rgba(0, 229, 255, 0.65);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.word-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.word-popover-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.word-popover-word {
+  font-size: 1.08rem;
+  color: var(--cyan);
+  word-break: break-word;
+}
+
+.word-popover-phonetic {
+  font-size: 0.84rem;
+  color: var(--amber);
+}
+
+.word-popover-close {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 2px 8px;
+}
+
+.word-popover-meaning {
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.word-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-summary-card {
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.42);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.chat-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--cyan);
+}
+
+.chat-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-summary-item {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--cyan);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chat-summary-en {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.chat-summary-zh {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.chat-summary-item-actions,
+.chat-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pattern-drill-card {
+  margin-top: 4px;
+  background: rgba(27, 36, 30, 0.85);
+  border: 1px solid rgba(46, 213, 115, 0.36);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pattern-drill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pattern-drill-stage {
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pattern-drill-template {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.pattern-drill-slot {
+  display: inline-block;
+  padding: 1px 8px;
+  margin: 0 3px;
+  border-radius: 6px;
+  background: rgba(255, 159, 67, 0.2);
+  border: 1px dashed var(--amber);
+  color: var(--amber);
+}
+
+.pattern-drill-prompt {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--green);
+}
+
+.pattern-drill-tokens {
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.pattern-drill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pattern-drill-actions .btn.is-recording {
+  background: var(--danger);
+  border-color: #ff8a8a;
+  color: #ffffff;
+  animation: micPulse 1.2s infinite;
+}
+
+.yt-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.yt-url-row .text-input {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 /* Toast Notifications */

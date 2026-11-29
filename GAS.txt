@@ -1,5 +1,5 @@
 /**
- * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v009 完整版)
+ * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v010 完整版)
  * 功能：
  * 1. 跨設備同步 Google Sheets（Scenarios / Cards / Dialogs 三表整合 + storyBriefJson 第7欄）
  * 2. 看圖先分析情境故事（analyzeSceneStory）與依確認故事生成 10/20/30/50 組字卡（analyzeScene）
@@ -7,7 +7,7 @@
  * 4. 類 Gemini 持續情境討論與定案生成（scenarioDiscuss + chatHistory）
  * 5. 20 句 A/B 情境對話生成（含完整深度解析 + 25~35字極簡語音重點 shortTip）
  * 6. 鎖屏背景播放器批次語音合成（ttsBatch -> Base64 音訊片段）
- * 7. YouTube 字幕解析與雙語互動對話中繼
+ * 7. YouTube 公開 CC 字幕軌抓取（fetchYoutubeCaptions，無 AI 額外消耗）與字幕解析匯入
  */
 
 const SHEET_SCENARIOS = 'Scenarios';
@@ -22,7 +22,7 @@ function doGet(e) {
     if (action === 'ping') {
       return jsonResponse_({
         ok: true,
-        message: 'GAS backend online v009',
+        message: 'GAS backend online v010',
         hasKey: Boolean(getGeminiKey_())
       });
     }
@@ -117,6 +117,10 @@ function doPost(e) {
     if (action === 'ttsBatch') {
       const ttsRes = synthesizeTtsBatch_(body.segments || []);
       return jsonResponse_({ ok: true, items: ttsRes.items, errors: ttsRes.errors });
+    }
+    if (action === 'fetchYoutubeCaptions') {
+      const ccRes = fetchYoutubeCaptions_(body.videoId || '', body.url || '');
+      return jsonResponse_(ccRes);
     }
 
     return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
@@ -949,6 +953,214 @@ function buildWavHeaderBytes_(pcmBytes, sampleRate, channels, bitsPerSample) {
     dataSize & 255, (dataSize >> 8) & 255, (dataSize >> 16) & 255, (dataSize >> 24) & 255
   ];
   return header.map(function (b) { return b > 127 ? b - 256 : b; }).concat(pcmBytes);
+}
+
+// =========================================================================
+// v010 YouTube 公開 CC 字幕軌抓取（零 AI 額外消耗，僅抓影片公開掛載 CC）
+// =========================================================================
+function fetchYoutubeCaptions_(videoIdInput, urlInput) {
+  const noCcMsg = '此影片沒有開放 CC 字幕，請改用貼上文字';
+  let vid = String(videoIdInput || '').trim();
+  if (!vid && urlInput) {
+    const raw = String(urlInput || '').trim();
+    const patterns = [
+      /[?&]v=([a-zA-Z0-9_-]{11})/,
+      /youtu\.be\/([a-zA-Z0-9_-]{11})/,
+      /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
+      /youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
+      /youtube\.com\/live\/([a-zA-Z0-9_-]{11})/
+    ];
+    for (let i = 0; i < patterns.length; i++) {
+      const m = raw.match(patterns[i]);
+      if (m && m[1]) {
+        vid = m[1];
+        break;
+      }
+    }
+  }
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(vid)) {
+    return { ok: false, noCaptions: true, error: '無法辨識 YouTube 影片 ID，請確認網址格式' };
+  }
+
+  let videoTitle = '';
+  let captionTracks = [];
+
+  try {
+    const watchRes = UrlFetchApp.fetch('https://www.youtube.com/watch?v=' + encodeURIComponent(vid) + '&hl=en', {
+      method: 'get',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9,zh-TW;q=0.8'
+      },
+      muteHttpExceptions: true
+    });
+
+    if (watchRes.getResponseCode() === 200) {
+      const html = watchRes.getContentText() || '';
+      const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+      if (titleMatch && titleMatch[1]) {
+        videoTitle = decodeHtmlEntities_(titleMatch[1]).replace(/\s*-\s*YouTube\s*$/i, '').trim();
+      }
+      const tracksMatch = html.match(/"captionTracks"\s*:\s*(\[[\s\S]*?\])\s*,\s*"(?:audioTracks|translationLanguages|defaultAudioTrackIndex)/);
+      if (tracksMatch && tracksMatch[1]) {
+        try {
+          captionTracks = JSON.parse(tracksMatch[1]);
+        } catch (e) {}
+      }
+    }
+  } catch (e) {}
+
+  // Pick best public track: manual English -> auto English -> any Chinese -> first available
+  let chosenTrack = null;
+  if (Array.isArray(captionTracks) && captionTracks.length > 0) {
+    const scoreTrack = function (t) {
+      const lc = String((t && t.languageCode) || '').toLowerCase();
+      const isAsr = String((t && t.kind) || '').toLowerCase() === 'asr';
+      if (lc === 'en' || lc.indexOf('en-') === 0) return isAsr ? 80 : 100;
+      if (lc.indexOf('zh') === 0) return isAsr ? 50 : 60;
+      return isAsr ? 20 : 30;
+    };
+    const sorted = captionTracks.slice().sort(function (a, b) {
+      return scoreTrack(b) - scoreTrack(a);
+    });
+    chosenTrack = sorted[0];
+  }
+
+  let rawCaptionText = '';
+  let chosenLang = chosenTrack && chosenTrack.languageCode ? String(chosenTrack.languageCode) : 'en';
+
+  if (chosenTrack && chosenTrack.baseUrl) {
+    try {
+      const trackUrl = String(chosenTrack.baseUrl).replace(/\\u0026/g, '&');
+      const capRes = UrlFetchApp.fetch(trackUrl, {
+        method: 'get',
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        muteHttpExceptions: true
+      });
+      if (capRes.getResponseCode() === 200) {
+        rawCaptionText = parseYoutubeCaptionPayload_(capRes.getContentText() || '');
+      }
+    } catch (e) {}
+  }
+
+  // Lightweight fallback to public timedtext XML endpoint (only public captions, zero AI)
+  if (!rawCaptionText) {
+    const langs = ['en', 'en-US', 'zh-Hant', 'zh-TW'];
+    for (let i = 0; i < langs.length; i++) {
+      try {
+        const ttUrl = 'https://www.youtube.com/api/timedtext?v=' + encodeURIComponent(vid) + '&lang=' + encodeURIComponent(langs[i]);
+        const ttRes = UrlFetchApp.fetch(ttUrl, { method: 'get', muteHttpExceptions: true });
+        if (ttRes.getResponseCode() === 200) {
+          const parsed = parseYoutubeCaptionPayload_(ttRes.getContentText() || '');
+          if (parsed) {
+            rawCaptionText = parsed;
+            chosenLang = langs[i];
+            break;
+          }
+        }
+      } catch (e) {}
+    }
+  }
+
+  if (!rawCaptionText) {
+    return {
+      ok: false,
+      noCaptions: true,
+      error: noCcMsg
+    };
+  }
+
+  const cleaned = cleanCaptionSentences_(rawCaptionText);
+  if (!cleaned) {
+    return {
+      ok: false,
+      noCaptions: true,
+      error: noCcMsg
+    };
+  }
+
+  return {
+    ok: true,
+    videoId: vid,
+    title: videoTitle,
+    lang: chosenLang,
+    captions: cleaned
+  };
+}
+
+function decodeHtmlEntities_(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&#(\d+);/g, function (_, code) {
+      return String.fromCharCode(parseInt(code, 10));
+    })
+    .replace(/<[^>]+>/g, ' ');
+}
+
+function parseYoutubeCaptionPayload_(bodyText) {
+  const txt = String(bodyText || '').trim();
+  if (!txt) return '';
+
+  // JSON3 format
+  if (txt.charAt(0) === '{') {
+    try {
+      const obj = JSON.parse(txt);
+      const events = Array.isArray(obj.events) ? obj.events : [];
+      const pieces = [];
+      for (let i = 0; i < events.length; i++) {
+        const segs = events[i] && Array.isArray(events[i].segs) ? events[i].segs : [];
+        let line = '';
+        for (let j = 0; j < segs.length; j++) {
+          if (segs[j] && segs[j].utf8) line += segs[j].utf8;
+        }
+        line = line.replace(/\s+/g, ' ').trim();
+        if (line) pieces.push(line);
+      }
+      return pieces.join('\n');
+    } catch (e) {}
+  }
+
+  // XML timedtext format (<text ...>...</text> or <p ...>...</p>)
+  const matches = txt.match(/<(?:text|p)\b[^>]*>([\s\S]*?)<\/(?:text|p)>/gi) || [];
+  const lines = [];
+  for (let i = 0; i < matches.length; i++) {
+    const inner = matches[i].replace(/^<(?:text|p)\b[^>]*>|<\/(?:text|p)>$/gi, '');
+    const decoded = decodeHtmlEntities_(inner).replace(/\s+/g, ' ').trim();
+    if (decoded) lines.push(decoded);
+  }
+  return lines.join('\n');
+}
+
+function cleanCaptionSentences_(rawText) {
+  const lines = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map(function (l) {
+      return l
+        .replace(/^\s*\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\]?\s*[-–]?\s*/g, '')
+        .replace(/\[(?:Music|Applause|Laughter|音樂|掌聲|笑聲)\]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    })
+    .filter(function (l) {
+      return Boolean(l) && !/^\d+$/.test(l);
+    });
+
+  if (!lines.length) return '';
+
+  // Merge fragmented subtitle lines into clean complete sentences
+  const joined = lines.join(' ').replace(/\s+/g, ' ').trim();
+  const sentences = joined
+    .split(/(?<=[.!?。！？])\s+/)
+    .map(function (s) { return s.trim(); })
+    .filter(function (s) { return s.length >= 2; });
+
+  return (sentences.length > 0 ? sentences : lines).slice(0, 120).join('\n');
 }
 
 function jsonResponse_(obj) {

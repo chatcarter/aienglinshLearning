@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第013B版";
+      var ver = params.get("ver") || "第014版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -122,6 +122,7 @@
             </div>
             <div class="toolbar-badges">
               <span class="badge" id="aiModeBadge">離線情境智慧引擎</span>
+              <button type="button" class="btn btn-cyan btn-sm" id="chatSummaryBtn" title="一鍵整理本次對話 3～5 句重點句型">📋 整理本次重點句型</button>
               <button type="button" class="btn btn-outline btn-sm" id="clearChatBtn">🧹 清空對話</button>
             </div>
           </div>
@@ -170,6 +171,19 @@
 
           <!-- Messages Feed -->
           <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+
+          <!-- Post-Chat 3-5 Key Sentence Summary Card (v014) -->
+          <div class="chat-summary-card" id="chatSummaryCard" hidden>
+            <div class="chat-summary-head">
+              <strong>📋 本次對話重點句型小結卡</strong>
+              <button type="button" class="btn btn-outline btn-sm" id="closeChatSummaryBtn">✕ 收起</button>
+            </div>
+            <div class="chat-summary-list" id="chatSummaryList"></div>
+            <div class="chat-summary-actions">
+              <button type="button" class="btn btn-green btn-sm" id="saveChatSummaryCardsBtn">💾 一鍵全部存成本情境字卡</button>
+              <button type="button" class="btn btn-outline btn-sm" id="refreshChatSummaryBtn">🔄 重新整理小結</button>
+            </div>
+          </div>
 
           <!-- One-Tap Rescue Hints Drawer (v013A, normal flow, never overlaps) -->
           <div class="speak-hint-drawer" id="speakHintDrawer" hidden>
@@ -331,6 +345,38 @@
                 <div class="shadow-recognized-box">
                   <span class="shadow-recognized-label">🗣️ 實際辨識結果：</span>
                   <span class="shadow-recognized-text" id="cardShadowRecognizedText">—</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Core Pattern Substitution Rapid-Fire Drill (v014) -->
+            <div class="pattern-drill-card" id="patternDrillCard">
+              <div class="pattern-drill-head">
+                <div class="shadow-title-group">
+                  <strong>⚡ 核心句型換字快問快答</strong>
+                  <span class="badge badge-cyan" id="patternDrillProgressBadge">第 1 / 5 題</span>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="patternDrillSwitchBtn">🔄 換一組句型</button>
+              </div>
+              <div class="pattern-drill-stage">
+                <div class="pattern-drill-template" id="patternDrillTemplate">Can I get a ___?</div>
+                <div class="pattern-drill-prompt" id="patternDrillPromptZh">💡 中文提示：載入中...</div>
+                <div class="shadow-tokens-line pattern-drill-tokens" id="patternDrillTokens" hidden></div>
+              </div>
+              <div class="pattern-drill-actions">
+                <button type="button" class="btn btn-green btn-sm" id="patternDrillMicBtn">🎤 開口說整句</button>
+                <button type="button" class="btn btn-outline btn-sm" id="patternDrillListenBtn">🔊 聽標準句</button>
+                <button type="button" class="btn btn-outline btn-sm" id="patternDrillRevealBtn">👀 看答案</button>
+                <button type="button" class="btn btn-cyan btn-sm" id="patternDrillNextBtn">⏭ 換下一詞</button>
+              </div>
+              <div class="shadow-result-row" id="patternDrillResultRow" hidden>
+                <div class="shadow-result-head">
+                  <span class="badge badge-green" id="patternDrillScoreBadge">命中 0 / 0</span>
+                  <span class="shadow-status-text" id="patternDrillStatusText"></span>
+                </div>
+                <div class="shadow-recognized-box">
+                  <span class="shadow-recognized-label">🗣️ 實際辨識結果：</span>
+                  <span class="shadow-recognized-text" id="patternDrillRecognizedText">—</span>
                 </div>
               </div>
             </div>
@@ -767,12 +813,17 @@
           <div class="yt-form-grid">
             <div class="form-group">
               <label for="ytUrlInput">YouTube 影片網址（選填）</label>
-              <input
-                type="url"
-                id="ytUrlInput"
-                class="text-input"
-                placeholder="https://www.youtube.com/watch?v=..."
-              />
+              <div class="yt-url-row">
+                <input
+                  type="url"
+                  id="ytUrlInput"
+                  class="text-input"
+                  placeholder="https://www.youtube.com/watch?v=... 或 youtu.be/ / shorts/"
+                />
+                <button type="button" class="btn btn-cyan btn-sm" id="ytFetchCcBtn" title="抓取影片公開 CC 字幕（無額外 AI 消耗）">
+                  📥 抓 CC 字幕
+                </button>
+              </div>
             </div>
 
             <div class="form-group">
@@ -1290,10 +1341,26 @@
     </div>
   </div>
 
+  <!-- Tap-to-Lookup Word Popover (v014, z-index: 900) -->
+  <div class="word-lookup-popover" id="wordLookupPopover" role="dialog" aria-label="單字即時查詢" hidden>
+    <div class="word-popover-head">
+      <div class="word-popover-title-group">
+        <strong class="word-popover-word" id="wordPopoverWord">word</strong>
+        <span class="word-popover-phonetic" id="wordPopoverPhonetic"></span>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm word-popover-close" id="closeWordPopoverBtn" aria-label="關閉單字查詢氣泡">✕</button>
+    </div>
+    <div class="word-popover-meaning" id="wordPopoverMeaning">載入中...</div>
+    <div class="word-popover-actions">
+      <button type="button" class="btn btn-outline btn-sm" id="wordPopoverSpeakBtn">🔊 發音</button>
+      <button type="button" class="btn btn-green btn-sm" id="wordPopoverAddCardBtn">➕ 收入本情境字卡</button>
+    </div>
+  </div>
+
   <!-- Shared Local Voice Playback Element (v013B) -->
   <audio id="shadowPlaybackAudio" preload="none" hidden></audio>
 
-  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v013B) -->
+  <!-- Fixed Bottom-Left Version Watermark (Clickable Deep Force Update Button v014) -->
   <button
     type="button"
     class="version-watermark"
@@ -1301,7 +1368,7 @@
     title="點擊執行深層強制更新（清除快取並重新載入最新版）"
     aria-label="系統版本資訊，點擊執行深層強制更新"
   >
-    第013B版 2026/11/29 19:17
+    第014版 2026/11/29 19:26
   </button>
 
   <!-- Toast Notification Container -->
@@ -1310,7 +1377,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第013B版";
+      var ver = params.get("ver") || "第014版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
