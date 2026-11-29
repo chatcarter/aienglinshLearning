@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
-> **版號標記**：`第006版`  
-> **最後更新**：`2026/11/29 16:13`  
+> **版號標記**：`第007版`  
+> **最後更新**：`2026/11/29 16:51`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -12,17 +12,14 @@
 2. **專案定位**：跨平台（手機直向／橫向、平板、桌面瀏覽器）免安裝純前端響應式 Web App，聚焦「真實生活情境英語對話、雙語字卡記憶、耳機無間斷語音輪播、YouTube 教學影片解析匯入」。
 3. **視覺與使用體驗規範**：
    - **高對比深色科技風格**：主背景 `#383838`（深石板灰），搭配卡片層次 `#2B2B2B` / `#424242`、亮青 `#00E5FF`、翠綠 `#2ED573`、琥珀金 `#FF9F43` 與純白 `#FFFFFF` 文字，確保戶外與夜間學習清晰不刺眼。
-   - **版號浮水印**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`第006版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
+   - **版號浮水印**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`第007版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
    - **防背景縮放鎖定**：透過 Viewport `user-scalable=no`、CSS `touch-action: pan-y` / `manipulation` 與 JS 多點觸控／手勢／雙擊放大攔截，確保行動裝置操作時不誤觸背景縮放跑版。
 4. **核心功能模組**：
-   - **情境選擇與擴充面板 ＋ 雲端雙向同步（[GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt)）**：預設串接 `DEFAULT_GAS_URL`（Google Apps Script v006 中繼與 Google Sheets `Scenarios`／`Cards`／`Dialogs` 三表），透過 `ScenarioLibrary.toGasScenario` / `normalizeScenario` / `normalizeDialog` 雙向對齊 `cards`、`chatHistory` 與 20 句 `dialog`（含 `shortTip` 與完整 `analysis`）。
-   - **「✨ AI 共創情境」討論與定案引擎**：支援 GAS `scenarioDiscuss`（`finalize: false` 多輪討論微調 ＋ `finalize: true` 一鍵定案生成雙語字卡），並完整保留既有情境之 `chatHistory` 供後續接續擴充。
-   - **「📷 場景拍攝」廣角多鏡頭與零偏差模組**：透過 `enumerateDevices()` 動態列舉並優先啟用超廣角／廣角實體鏡頭（`鏡頭 1 / 鏡頭 2 / 鏡頭 3`）並套用最小 `zoom`；預覽採用 `object-fit: contain` 等比呈現＋中央對準十字準星（`＋`）＋拍後 `1.2` 秒原位疊加確認，支援 `10 / 20 / 30 / 50` 組分層生成數量（`targetCount`）與 1 分鐘每 5 秒輕量抽幀。
-   - **「🎧 耳機聽力迴圈控制台」（高自然度語音引擎 ＋ 獨立雙語速 ＋ 單字例句交替 ＆ A/B 配對播報）**：
-     - **高自然度語音與雙語速控制**：自動優先偵測神經網路／自然語音（`Microsoft ... Natural`、`Google US English`、`Google 國語（臺灣）` 等），提供獨立英／中發音人下拉選單、試聽按鈕，以及獨立 **英文語速（`0.7x–1.3x`）** 與 **中文語速（`0.8x–1.5x`）** 控制。
-     - **單字＋例句交替迴圈**：依序播報 `英文單字 ➔ 單字中文 ➔ 英文例句 ➔ 例句中文`，支援 4 項獨立「念幾次」（`0/1/2/3`）、段間停頓與全部自動回到第 1 題循環。
-     - **20 句 A/B 對話一問一答配對播報**：畫面保留完整 20 句與詳細解析閱讀，語音採「A 問 + B 答」一組回合配對播報：`A/B 英文對話第 1 遍 ➔ 停頓 ➔ A/B 英文對話第 2 遍（A/B 音調與語速微幅區分）➔ A/B 中文翻譯 ➔ 極簡重點 shortTip（25–35 字精煉提示，可選開關）`，全部 10 組播完自動回到第 1 句循環。
-   - **雙語互動對話區、標準雙語字卡、耳機輪播聽力播放器與 YouTube 解析匯入**：完整保留並與雲端雙向同步。
+   - **情境選擇與擴充面板 ＋ 雲端雙向同步（[GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt)）**：精簡前排按鈕（`📷 場景拍攝`、`📖 情境故事／AI 共創` 與 `⋯ 管理` 選單），預設串接 `DEFAULT_GAS_URL`（Google Apps Script v007 中繼與 Google Sheets `Scenarios`／`Cards`／`Dialogs` 三表，含 `storyBriefJson` 第 7 欄與完整 `dialogs` 同步），支援內建情境雲端合併、跨裝置刪除對齊與 `60` 秒 `AbortController` 逾時防護。
+   - **「📷 場景拍攝」故事優先（Story-First）兩步驟多模態模組**：保留 `enumerateDevices()` 廣角多鏡頭切換、`object-fit: contain`、中央十字準星、拍後 `1.2` 秒原位確認與拇指好按快門區；拍後先進入「📖 分析情境故事與需求（`analyzeSceneStory`）」檢視／編輯／語音微調故事脈絡並勾選是否同步生成 20 句對話，定案後再依故事生成 `10 / 20 / 30 / 50` 組雙語字卡（亦保留 `⚡ 直接生成字卡` 捷徑）。
+   - **「📖 情境故事與 AI 擴充工作台」**：整合既有情境故事摘要（`storyBrief`）、歷次補充時間軸與語音輸入，支援一鍵「➕ 依新敘述追加新字卡」（不重複追加，GAS `expandScenarioStory`）、「🎭 依最新故事重寫 20 句對話」，並完整保留 `scenarioDiscuss` 多輪討論與定案引擎。
+   - **「🎧 耳機聽力控制台」（整合單字例句交替 ＋ A/B 配對對話 ＋ 全題庫混排）**：集中於 Tab 3（`#panel-player`），採用頂部大播放鍵＋可摺疊細部設定（高自然度發音人、試聽、獨立英／中雙語速 `0.7x–1.3x`／`0.8x–1.5x`、4 段獨立念幾次、`25–35` 字 `shortTip` 極簡解析），並配備統一音訊排程中樞 `stopAllAudioLoops`、切換情境佇列歸零與動態 `MediaSession` 鎖屏耳機按鍵派發。
+   - **雙語互動對話區、標準雙語字卡（含重複發音與快速切換網格）與 YouTube 解析匯入**：完整保留並與雲端雙向同步。
 
 ---
 
@@ -37,7 +34,7 @@ D:\AG-APP\aienglinshLearning\
 ├── style.css                  # 高對比深色 RWD 排版、字卡翻轉動畫、播放器與面板樣式
 ├── scenarios.js               # 標準化 JSON Schema 預設情境庫與擴充資料介面
 ├── app.js                     # 核心狀態管理、情境引擎、語音辨識、輪播控制器與匯入解析器
-└── GAS.txt                    # Google Apps Script v006 完整雲端後端程式碼（與前端 100% 同步）
+└── GAS.txt                    # Google Apps Script v007 完整雲端後端程式碼（與前端 100% 同步）
 ```
 
 - **`scenarios.js`**：純資料層與 Schema 常數（`DEFAULT_SCENARIOS`、`SCENARIO_SCHEMA_VERSION`），掛載於全域 `window.ScenarioLibrary`，與核心 UI 邏輯完全解耦。
@@ -130,6 +127,7 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
+| `#007（第007版）` | `2026/11/29 16:51` | `PENDING_COMMIT` | **P0 穩定性修復 × 故事優先多模態流程 × 耳機控制台整合**：建立統一音訊／計時器排程中樞 `stopAllAudioLoops` 與 `playToken`、修復切換情境殘留題目與動態 `MediaSession` 鎖屏耳機按鍵派發；升級 `syncFromCloud()` 支援內建情境雲端資料合併與跨裝置刪除對齊、`gasPost` 加入 60 秒 `AbortController` 逾時保護、`startCameraStream` 關閉中斷防護與 `buildPairShortTip` 35 字精簡鎖定；將所有耳機播放模式整合至「🎧 耳機聽力」單一控制台並採用可摺疊細部設定與頂部大播放鍵；精簡情境列 `⋯ 管理` 選單，並推出「📷 先看圖分析情境故事（`analyzeSceneStory`）➔ 語音／文字微調定案 ➔ 生成字卡」及「📖 情境故事與 AI 擴充工作台（`expandScenarioStory` 不重複追加字卡／重寫對話）」；同步升級 `GAS.txt` 至 v007（含 `Scenarios` 第 7 欄 `storyBriefJson` 與 `Dialogs` JSON 安全防截斷）；版本浮水印更新為 `第007版`。 |
 | `#006（第006版）` | `2026/11/29 16:13` | `94d28e2` | 聽力體驗與雙 AI 規範升級：重構 20 句 A/B 對話語音為「一問一答配對回合（A問B答英文兩遍微區分音調 ➔ 中文翻譯 ➔ 25–35字極簡重點 `shortTip`）」，全部 10 組播完自動回到第 1 句循環；新增高自然度神經網路語音自動推薦、英／中發音人下拉選擇與試聽按鈕、及英文（`0.7x–1.3x`）／中文（`0.8x–1.5x`）獨立語速滑桿；同步寫入完整 GAS v006 後端程式碼至 `GAS.txt`，並於區塊三正式寫入「雙 AI 協作與自動化開發核心規範」；版本浮水印更新為 `第006版`。 |
 | `#005（第005版）` | `2026/11/29 15:53` | `3c3cd4c` | 實戰體驗全面升級：新增 `enumerateDevices()` 廣角多鏡頭切換（`鏡頭 1 / 2 / 3`＋最小 `zoom`）、`object-fit: contain` 等比預覽＋中央十字準星＋拍後 1.2 秒原位疊加核對層消除拍攝落差；支援 `10 / 20 / 30 / 50` 組場景單字例句生成（`targetCount`）；新增「🎧 耳機聽力迴圈控制台」含四段獨立次數之「單字＋例句交替迴圈（全部自動回到第1題循環）」與「20 句 A/B 情境對話生成（`generateDialog`）＆ 逐句問答深度解析循環播放」；版本浮水印更新為 `第005版`。 |
 | `#004（第004版）` | `2026/11/29 15:31` | `5f1c9cb` | GAS v004 全協定對齊與 AI 情境共創升級：新增「✨ AI 共創情境」討論視窗（對接 `scenarioDiscuss` 多輪討論與定案生成＋`chatHistory` 延續）；完全對齊 GAS v004 資料欄位（`cards`、`meaning`、`example`、`note`、`starred`、`toggleStar`、`deleteScenario.scenarioId`、`analyzeYoutube`、`chat` 回傳格式、`analyzeScene` Data URL＋`focusTag`＋`sceneTitle`）；版本浮水印更新為 `第004版`。 |

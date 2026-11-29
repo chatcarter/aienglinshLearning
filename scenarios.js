@@ -737,6 +737,7 @@
       : [];
 
     const dialog = normalizeDialog(raw.dialog || raw.dialogLines || raw.abDialog);
+    const storyBrief = normalizeStoryBrief(raw.storyBrief);
 
     return {
       id: id,
@@ -750,7 +751,37 @@
       items: items,
       dialogues: dialogues,
       chatHistory: chatHistory,
+      storyBrief: storyBrief,
       dialog: dialog
+    };
+  }
+
+  function normalizeStoryBrief(rawStory) {
+    if (!rawStory || typeof rawStory !== "object") return null;
+    const summary = String(rawStory.summary || rawStory.sceneSummary || "").trim();
+    const whoAndRelationship = String(rawStory.whoAndRelationship || "").trim();
+    const coreNeeds = String(rawStory.coreNeeds || "").trim();
+    const detectedObjects = Array.isArray(rawStory.detectedObjects)
+      ? rawStory.detectedObjects.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    const additions = Array.isArray(rawStory.additions)
+      ? rawStory.additions
+          .filter(function (a) { return a && (a.text || typeof a === "string"); })
+          .map(function (a) {
+            if (typeof a === "string") return { time: "", text: a.trim() };
+            return { time: String(a.time || "").trim(), text: String(a.text || "").trim() };
+          })
+          .filter(function (a) { return Boolean(a.text); })
+      : [];
+    if (!summary && !whoAndRelationship && !coreNeeds && detectedObjects.length === 0 && additions.length === 0) {
+      return null;
+    }
+    return {
+      summary: summary,
+      whoAndRelationship: whoAndRelationship,
+      coreNeeds: coreNeeds,
+      detectedObjects: detectedObjects,
+      additions: additions
     };
   }
 
@@ -867,6 +898,9 @@
         };
       })
     };
+    if (sc.storyBrief) {
+      payload.storyBrief = sc.storyBrief;
+    }
     if (sc.dialog) {
       payload.dialog = sc.dialog;
     }
@@ -879,6 +913,7 @@
     normalizeItem: normalizeItem,
     normalizeScenario: normalizeScenario,
     normalizeDialog: normalizeDialog,
+    normalizeStoryBrief: normalizeStoryBrief,
     toGasScenario: toGasScenario
   };
 })(window);

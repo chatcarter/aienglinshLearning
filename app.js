@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第006版",
-    updatedAt: "2026/11/29 16:13"
+    version: "第007版",
+    updatedAt: "2026/11/29 16:51"
   };
 
   const DEFAULT_GAS_URL =
@@ -20,7 +20,10 @@
     FAVORITES: "ai_eng_favorites_v1",
     SETTINGS: "ai_eng_settings_v1",
     CHAT_HISTORY: "ai_eng_chat_history_v1",
-    DIALOG_CACHE: "ai_eng_dialog_cache_v1"
+    DIALOG_CACHE: "ai_eng_dialog_cache_v1",
+    DELETED_SCENARIOS: "ai_eng_deleted_scenarios_v1",
+    CLOUD_KNOWN_IDS: "ai_eng_cloud_known_ids_v1",
+    BUILTIN_OVERRIDES: "ai_eng_builtin_overrides_v1"
   };
 
   const DEFAULT_SETTINGS = {
@@ -51,7 +54,9 @@
     cardIndex: 0,
     isFlipped: false,
     repeatSessionId: 0,
+    repeatTimerId: null,
     isRepeating: false,
+    playToken: 0,
 
     // Headphone carousel player state
     player: {
@@ -83,11 +88,13 @@
     // Camera multimodal scene capture state (RAM-only, never persisted to album)
     camera: {
       mode: "photo", // "photo" | "video"
+      step: "capture", // "capture" | "story"
       facingMode: "environment", // "environment" | "user"
       devices: [], // enumerated videoinput devices
       selectedDeviceId: "",
       stream: null,
       frames: [], // [{ id, base64, dataUrl, sizeKb }]
+      storyDraft: null,
       maxFrames: 10,
       maxVideoSec: 60,
       frameIntervalSec: 5,
@@ -203,7 +210,33 @@
           .filter(Boolean)
       : [];
 
-    const builtins = (window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || [];
+    const builtinsRaw = (window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || [];
+    const builtinOverrides = safeJsonParse(localStorage.getItem(STORAGE_KEYS.BUILTIN_OVERRIDES), {});
+    const builtins = builtinsRaw.map(function (b) {
+      const ov = builtinOverrides && builtinOverrides[b.id];
+      const cloned = Object.assign({}, b, {
+        items: (b.items || []).map(function (it) {
+          return Object.assign({}, it);
+        })
+      });
+      if (ov && typeof ov === "object") {
+        if (Array.isArray(ov.chatHistory) && ov.chatHistory.length > 0) {
+          cloned.chatHistory = ov.chatHistory;
+        }
+        if (ov.storyBrief) {
+          cloned.storyBrief = window.ScenarioLibrary.normalizeStoryBrief(ov.storyBrief);
+        }
+        if (Array.isArray(ov.starredIds)) {
+          cloned.items.forEach(function (it) {
+            if (ov.starredIds.includes(it.id) || ov.starredIds.includes(it.word.toLowerCase())) {
+              it.starred = true;
+            }
+          });
+        }
+      }
+      return cloned;
+    });
+
     state.scenarios = builtins.concat(customList);
     applyDialogCache();
 
@@ -299,12 +332,62 @@
 
     state.activeScenarioId = normalized.id;
     localStorage.setItem(STORAGE_KEYS.ACTIVE_SCENARIO_ID, state.activeScenarioId);
+    unmarkScenarioDeleted(normalized.id);
+    if (normalized.source === "builtin") {
+      saveBuiltinOverrides();
+    }
     saveCustomScenarios();
 
-    if ((!options || !options.skipCloud) && normalized.source !== "builtin") {
+    if (!options || !options.skipCloud) {
       pushScenarioToCloud(normalized);
+    } else if (normalized.source !== "builtin") {
+      addCloudKnownId(normalized.id);
     }
     return normalized;
+  }
+
+  function saveBuiltinOverrides() {
+    const map = {};
+    state.scenarios.forEach(function (sc) {
+      if (sc.source !== "builtin") return;
+      const starredIds = (sc.items || [])
+        .filter(function (it) {
+          return it.starred;
+        })
+        .map(function (it) {
+          return it.id || it.word.toLowerCase();
+        });
+      if (
+        (Array.isArray(sc.chatHistory) && sc.chatHistory.length > 0) ||
+        sc.storyBrief ||
+        starredIds.length > 0
+      ) {
+        map[sc.id] = {
+          chatHistory: sc.chatHistory || [],
+          storyBrief: sc.storyBrief || null,
+          starredIds: starredIds
+        };
+      }
+    });
+    localStorage.setItem(STORAGE_KEYS.BUILTIN_OVERRIDES, JSON.stringify(map));
+  }
+
+  function getCloudKnownIds() {
+    const arr = safeJsonParse(localStorage.getItem(STORAGE_KEYS.CLOUD_KNOWN_IDS), []);
+    return Array.isArray(arr) ? arr : [];
+  }
+
+  function addCloudKnownId(scenarioId) {
+    if (!scenarioId) return;
+    const list = getCloudKnownIds();
+    if (!list.includes(scenarioId)) {
+      list.push(scenarioId);
+      localStorage.setItem(STORAGE_KEYS.CLOUD_KNOWN_IDS, JSON.stringify(list));
+    }
+  }
+
+  function setCloudKnownIds(ids) {
+    localStorage.setItem(STORAGE_KEYS.CLOUD_KNOWN_IDS, JSON.stringify(Array.from(new Set(ids))));
   }
 
   // =========================================================================
@@ -345,16 +428,36 @@
     return safeJsonParse(text, null);
   }
 
-  async function gasPost(payload) {
+  async function gasPost(payload, timeoutMs) {
     const baseUrl = getGasUrl();
-    const res = await fetch(baseUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8"
-      },
-      redirect: "follow",
-      body: JSON.stringify(payload)
-    });
+    const limitMs = timeoutMs || 60000;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(function () {
+          controller.abort();
+        }, limitMs)
+      : null;
+
+    let res;
+    try {
+      res = await fetch(baseUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8"
+        },
+        redirect: "follow",
+        signal: controller ? controller.signal : undefined,
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("雲端連線逾時（超過 " + Math.round(limitMs / 1000) + " 秒），請確認網路或縮減組數後重試");
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
     if (!res.ok) {
       throw new Error("GAS POST HTTP " + res.status);
     }
@@ -367,6 +470,28 @@
       throw new Error(parsed.error || parsed.message || "GAS 執行失敗");
     }
     return parsed;
+  }
+
+  function getDeletedScenarioIds() {
+    const arr = safeJsonParse(localStorage.getItem(STORAGE_KEYS.DELETED_SCENARIOS), []);
+    return Array.isArray(arr) ? arr : [];
+  }
+
+  function markScenarioDeleted(scenarioId) {
+    if (!scenarioId) return;
+    const list = getDeletedScenarioIds();
+    if (!list.includes(scenarioId)) {
+      list.push(scenarioId);
+      localStorage.setItem(STORAGE_KEYS.DELETED_SCENARIOS, JSON.stringify(list.slice(-100)));
+    }
+  }
+
+  function unmarkScenarioDeleted(scenarioId) {
+    if (!scenarioId) return;
+    const next = getDeletedScenarioIds().filter(function (id) {
+      return id !== scenarioId;
+    });
+    localStorage.setItem(STORAGE_KEYS.DELETED_SCENARIOS, JSON.stringify(next));
   }
 
   function extractJsonFromRelay(res) {
@@ -395,25 +520,117 @@
         : Array.isArray(payload)
         ? payload
         : [];
+      const rawCloudDialogs =
+        (payload.dialogs && typeof payload.dialogs === "object" && payload.dialogs) ||
+        (payload.data && payload.data.dialogs && typeof payload.data.dialogs === "object" && payload.data.dialogs) ||
+        {};
 
-      const builtins = (window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || [];
+      const deletedIds = new Set(getDeletedScenarioIds());
+      const prevCloudKnown = new Set(getCloudKnownIds());
+      const cloudIdSet = new Set();
+      const cloudById = new Map();
+
+      rawCloudScenarios.forEach(function (raw, idx) {
+        const norm = window.ScenarioLibrary.normalizeScenario(raw, idx);
+        if (!norm) return;
+        if (deletedIds.has(norm.id)) {
+          // Propagate pending local delete to cloud
+          deleteScenarioFromCloud(norm.id);
+          return;
+        }
+        cloudIdSet.add(norm.id);
+        cloudById.set(norm.id, norm);
+      });
+
+      const builtinsRaw = (window.ScenarioLibrary && window.ScenarioLibrary.DEFAULT_SCENARIOS) || [];
+      const builtinIds = new Set(
+        builtinsRaw.map(function (b) {
+          return b.id;
+        })
+      );
+
+      // Merge cloud updates (dialog, chatHistory, storyBrief, starred) onto built-in scenarios
+      const existingBuiltinsMap = new Map();
+      state.scenarios.forEach(function (sc) {
+        if (sc.source === "builtin") existingBuiltinsMap.set(sc.id, sc);
+      });
+
+      const builtins = builtinsRaw.map(function (b) {
+        const base = existingBuiltinsMap.get(b.id) || Object.assign({}, b, {
+          items: (b.items || []).map(function (it) {
+            return Object.assign({}, it);
+          })
+        });
+        const cloudMatch = cloudById.get(b.id);
+        if (cloudMatch) {
+          if (Array.isArray(cloudMatch.chatHistory) && cloudMatch.chatHistory.length > 0) {
+            base.chatHistory = cloudMatch.chatHistory;
+          }
+          if (cloudMatch.storyBrief) {
+            base.storyBrief = cloudMatch.storyBrief;
+          }
+          if (cloudMatch.dialog) {
+            base.dialog = cloudMatch.dialog;
+            saveDialogToCache(b.id, cloudMatch.dialog);
+          }
+          const cloudStarWords = new Set(
+            (cloudMatch.items || [])
+              .filter(function (it) { return it.starred; })
+              .map(function (it) { return String(it.word || "").toLowerCase(); })
+          );
+          (base.items || []).forEach(function (it) {
+            if (cloudStarWords.has(String(it.word || "").toLowerCase())) {
+              it.starred = true;
+            }
+          });
+        }
+        if (rawCloudDialogs[b.id]) {
+          const normDlg = window.ScenarioLibrary.normalizeDialog(rawCloudDialogs[b.id]);
+          if (normDlg) {
+            base.dialog = normDlg;
+            saveDialogToCache(b.id, normDlg);
+          }
+        }
+        return base;
+      });
+
+      // Align custom scenarios (preserve unsynced offline creations, remove items deleted on other devices)
       const localCustoms = state.scenarios.filter(function (s) {
         return s.source !== "builtin";
       });
-
       const mergedMap = new Map();
       localCustoms.forEach(function (sc) {
-        mergedMap.set(sc.id, sc);
+        if (deletedIds.has(sc.id)) return;
+        const wasDeletedOnCloud = prevCloudKnown.has(sc.id) && !cloudIdSet.has(sc.id);
+        if (!wasDeletedOnCloud) {
+          mergedMap.set(sc.id, sc);
+        }
       });
-      rawCloudScenarios.forEach(function (raw, idx) {
-        const norm = window.ScenarioLibrary.normalizeScenario(raw, idx);
-        if (norm && norm.source !== "builtin") {
+
+      cloudById.forEach(function (norm) {
+        if (!builtinIds.has(norm.id) && norm.source !== "builtin") {
+          if (norm.dialog) {
+            saveDialogToCache(norm.id, norm.dialog);
+          }
           mergedMap.set(norm.id, norm);
         }
       });
 
+      // Also attach standalone cloud dialogs to custom scenarios
+      mergedMap.forEach(function (sc) {
+        if (rawCloudDialogs[sc.id]) {
+          const normDlg = window.ScenarioLibrary.normalizeDialog(rawCloudDialogs[sc.id]);
+          if (normDlg) {
+            sc.dialog = normDlg;
+            saveDialogToCache(sc.id, normDlg);
+          }
+        }
+      });
+
+      setCloudKnownIds(Array.from(cloudIdSet));
       state.scenarios = builtins.concat(Array.from(mergedMap.values()));
       applyDialogCache();
+      saveBuiltinOverrides();
       saveCustomScenarios();
 
       // Sync cloud-starred cards into favorites
@@ -470,6 +687,10 @@
         action: "saveScenario",
         scenario: gasPayload
       });
+      if (scenario && scenario.id) {
+        addCloudKnownId(scenario.id);
+        unmarkScenarioDeleted(scenario.id);
+      }
       setCloudSyncStatus("ok");
     } catch (_) {
       setCloudSyncStatus("cache");
@@ -483,6 +704,11 @@
         action: "deleteScenario",
         scenarioId: scenarioId
       });
+      setCloudKnownIds(
+        getCloudKnownIds().filter(function (id) {
+          return id !== scenarioId;
+        })
+      );
       setCloudSyncStatus("ok");
     } catch (_) {
       setCloudSyncStatus("cache");
@@ -612,6 +838,37 @@
     }
   }
 
+  function stopAllAudioLoops(exceptOwner, options) {
+    const pauseOthers = Boolean(options && options.pauseOthers);
+    state.playToken += 1;
+    stopAllSpeech();
+
+    if (exceptOwner !== "repeat") {
+      stopRepeatPronounce();
+    }
+    if (exceptOwner !== "altLoop" && state.altLoop.status !== "idle") {
+      if (pauseOthers && state.altLoop.status === "playing") {
+        pauseAltLoop();
+      } else if (!pauseOthers) {
+        stopAltLoop();
+      }
+    }
+    if (exceptOwner !== "dialogPlayer" && state.dialogPlayer.status !== "idle") {
+      if (pauseOthers && state.dialogPlayer.status === "playing") {
+        pauseDialogPlayer();
+      } else if (!pauseOthers) {
+        stopDialogPlayer();
+      }
+    }
+    if (exceptOwner !== "player" && state.player.status !== "idle") {
+      if (pauseOthers && state.player.status === "playing") {
+        pauseCarouselPlayer();
+      } else if (!pauseOthers) {
+        stopCarouselPlayer();
+      }
+    }
+  }
+
   function speakText(text, lang, optionsOrRate) {
     return new Promise(function (resolve) {
       const content = String(text || "").trim();
@@ -643,19 +900,28 @@
         if (voice) utterance.voice = voice;
 
         let settled = false;
-        const finish = function () {
+        const finish = function (fromWatchdog) {
           if (settled) return;
           settled = true;
           clearTimeout(watchdog);
+          if (fromWatchdog === true) {
+            stopAllSpeech();
+          }
           resolve();
         };
 
         // Safety watchdog in case mobile WebView/browser drops onend
         const estimatedMs = Math.max(4500, Math.min(22000, content.length * 165));
-        const watchdog = setTimeout(finish, estimatedMs);
+        const watchdog = setTimeout(function () {
+          finish(true);
+        }, estimatedMs);
 
-        utterance.onend = finish;
-        utterance.onerror = finish;
+        utterance.onend = function () {
+          finish(false);
+        };
+        utterance.onerror = function () {
+          finish(false);
+        };
         window.speechSynthesis.speak(utterance);
       } catch (_) {
         resolve();
@@ -664,11 +930,7 @@
   }
 
   function speakQuick(text, lang) {
-    stopRepeatPronounce();
-    if (state.player.status === "playing") {
-      pauseCarouselPlayer();
-    }
-    stopAllSpeech();
+    stopAllAudioLoops("quick", { pauseOthers: true });
     speakText(text, lang);
   }
 
@@ -720,6 +982,9 @@
     state.cardIndex = 0;
     state.isFlipped = false;
     stopRepeatPronounce();
+    state.altLoop.queue = [];
+    state.altLoop.currentIndex = 0;
+    state.dialogPlayer.currentIndex = 0;
     if (state.altLoop.status !== "idle") stopAltLoop();
     if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
 
@@ -729,6 +994,7 @@
     renderAltLoopUI();
     renderDialogSection();
     if (state.player.status === "idle") {
+      state.player.currentIndex = 0;
       rebuildPlayerQueue();
     }
   }
@@ -1296,7 +1562,7 @@
         recognition.stop();
         return;
       }
-      stopAllSpeech();
+      stopAllAudioLoops("mic", { pauseOthers: true });
       recognition.lang = $("speechLangSelect").value || "en-US";
       try {
         recognition.start();
@@ -1304,6 +1570,49 @@
         showToast("麥克風啟動中，請稍候再試", "warn");
       }
     });
+  }
+
+  function startOneShotDictation(targetInputEl, triggerBtn, lang) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast("此瀏覽器不支援語音辨識，請直接輸入文字", "warn");
+      return;
+    }
+    stopAllAudioLoops("mic", { pauseOthers: true });
+    const rec = new SpeechRec();
+    rec.lang = lang || "zh-TW";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    const origLabel = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "🎙️ 聆聽中...";
+    }
+    const restoreBtn = function () {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = origLabel;
+      }
+    };
+    rec.onresult = function (ev) {
+      const txt = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : "";
+      if (txt && targetInputEl) {
+        targetInputEl.value = targetInputEl.value
+          ? targetInputEl.value.trim() + " " + txt
+          : txt;
+      }
+    };
+    rec.onerror = function (ev) {
+      restoreBtn();
+      showToast("語音輸入未成功：" + (ev.error || "請重試"), "warn");
+    };
+    rec.onend = restoreBtn;
+    try {
+      rec.start();
+    } catch (_) {
+      restoreBtn();
+      showToast("麥克風忙碌中，請稍候再試", "warn");
+    }
   }
 
   // =========================================================================
@@ -1332,6 +1641,10 @@
   function stopRepeatPronounce() {
     state.repeatSessionId += 1;
     state.isRepeating = false;
+    if (state.repeatTimerId) {
+      clearTimeout(state.repeatTimerId);
+      state.repeatTimerId = null;
+    }
     const btn = $("repeatPronounceBtn");
     if (btn) {
       btn.textContent = "▶ 開始重複發音";
@@ -1351,10 +1664,7 @@
     const item = deck[state.cardIndex];
     if (!item) return;
 
-    if (state.player.status === "playing") {
-      pauseCarouselPlayer();
-    }
-    stopAllSpeech();
+    stopAllAudioLoops("repeat", { pauseOthers: true });
 
     const mode = $("repeatModeSelect").value;
     const maxLoops = mode === "loop" ? Infinity : parseInt(mode, 10) || 3;
@@ -1377,7 +1687,7 @@
       const textToSpeak = state.isFlipped && item.exampleEn ? item.exampleEn : item.word;
       speakText(textToSpeak, "en-US").then(function () {
         if (session !== state.repeatSessionId) return;
-        setTimeout(runNext, 700);
+        state.repeatTimerId = setTimeout(runNext, 700);
       });
     };
 
@@ -1546,18 +1856,54 @@
     renderPlayerUI();
   }
 
-  function updateMediaSession(item) {
-    if (!("mediaSession" in navigator) || !item) return;
+  function updateMediaSession(ownerOrItem, meta) {
+    if (!("mediaSession" in navigator)) return;
+    let owner = "player";
+    let info = meta;
+    if (ownerOrItem && typeof ownerOrItem === "object") {
+      owner = "player";
+      info = {
+        title: ownerOrItem.word,
+        artist: ownerOrItem.meaningZh,
+        album: ownerOrItem._scenarioTitle || "AI 英文學習輪播"
+      };
+    } else if (typeof ownerOrItem === "string") {
+      owner = ownerOrItem;
+    }
+    if (!info) return;
+
+    const handlerMap = {
+      altLoop: {
+        play: startAltLoop,
+        pause: pauseAltLoop,
+        prev: prevAltLoop,
+        next: nextAltLoop
+      },
+      dialogPlayer: {
+        play: startDialogPlayer,
+        pause: pauseDialogPlayer,
+        prev: prevDialogLine,
+        next: nextDialogLine
+      },
+      player: {
+        play: startCarouselPlayer,
+        pause: pauseCarouselPlayer,
+        prev: prevCarouselTrack,
+        next: nextCarouselTrack
+      }
+    };
+    const h = handlerMap[owner] || handlerMap.player;
+
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: item.word,
-        artist: item.meaningZh,
-        album: item._scenarioTitle || "AI 英文學習輪播"
+        title: info.title || "AI 英文生活學習",
+        artist: info.artist || "",
+        album: info.album || "AI 英文耳機聽力控制台"
       });
-      navigator.mediaSession.setActionHandler("play", startCarouselPlayer);
-      navigator.mediaSession.setActionHandler("pause", pauseCarouselPlayer);
-      navigator.mediaSession.setActionHandler("previoustrack", prevCarouselTrack);
-      navigator.mediaSession.setActionHandler("nexttrack", nextCarouselTrack);
+      navigator.mediaSession.setActionHandler("play", h.play);
+      navigator.mediaSession.setActionHandler("pause", h.pause);
+      navigator.mediaSession.setActionHandler("previoustrack", h.prev);
+      navigator.mediaSession.setActionHandler("nexttrack", h.next);
     } catch (_) {
       // Ignore on unsupported mobile browsers
     }
@@ -1622,10 +1968,10 @@
       ];
       title = item
         ? item.word + " (" + (state.player.currentIndex + 1) + "/" + state.player.queue.length + ")"
-        : "耳機輪播";
+        : "全題庫輪播";
       stage = state.player.status === "paused" ? "已暫停" : stageLabels[state.player.stageIndex] || "輪播中";
       isPlaying = state.player.status === "playing";
-    } else if (altActive && state.activeTab !== "cards") {
+    } else if (altActive && state.activeTab !== "player") {
       shouldShow = true;
       const item = state.altLoop.queue[state.altLoop.currentIndex];
       title = item
@@ -1633,15 +1979,17 @@
         : "單字例句交替迴圈";
       stage = state.altLoop.status === "paused" ? "已暫停" : $("altStageText").textContent || "交替迴圈中";
       isPlaying = state.altLoop.status === "playing";
-    } else if (dlgActive && state.activeTab !== "cards") {
+    } else if (dlgActive && state.activeTab !== "player") {
       shouldShow = true;
       const active = getActiveScenario();
       const lines = active && active.dialog ? active.dialog.lines : [];
+      const roundNum = Math.floor(state.dialogPlayer.currentIndex / 2) + 1;
+      const totalRounds = Math.ceil(lines.length / 2);
       const line = lines[state.dialogPlayer.currentIndex];
       title = line
-        ? "🎭 第 " + (state.dialogPlayer.currentIndex + 1) + "/" + lines.length + " 句 (" + line.speaker + ")"
+        ? "🎭 第 " + roundNum + "/" + totalRounds + " 組 A/B 對話"
         : "20句 A/B 對話";
-      stage = state.dialogPlayer.status === "paused" ? "已暫停" : "深度解析播報中";
+      stage = state.dialogPlayer.status === "paused" ? "已暫停" : state.dialogPlayer.phaseText || "A/B 配對播報中";
       isPlaying = state.dialogPlayer.status === "playing";
     }
 
@@ -1729,11 +2077,8 @@
   }
 
   async function runCarouselTrack() {
-    stopRepeatPronounce();
-    if (state.altLoop.status !== "idle") stopAltLoop();
-    if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
+    stopAllAudioLoops("player");
     clearPlayerTimer();
-    stopAllSpeech();
 
     if (state.player.queue.length === 0) {
       rebuildPlayerQueue();
@@ -1749,7 +2094,11 @@
     if (!item) return;
 
     state.player.status = "playing";
-    updateMediaSession(item);
+    updateMediaSession("player", {
+      title: item.word,
+      artist: item.meaningZh,
+      album: item._scenarioTitle || "全題庫耳機輪播"
+    });
     renderPlayerUI();
 
     const isStillActive = function () {
@@ -2270,6 +2619,7 @@
     if (!active || active.source === "builtin") return;
 
     const deletedId = active.id;
+    markScenarioDeleted(deletedId);
     state.scenarios = state.scenarios.filter(function (s) {
       return s.id !== deletedId;
     });
@@ -2439,6 +2789,9 @@
 
     $("cameraClearBtn").disabled = count === 0 || cam.isRecording || cam.isAnalyzing;
     $("cameraAnalyzeBtn").disabled = count === 0 || cam.isAnalyzing;
+    if ($("cameraAnalyzeStoryBtn")) {
+      $("cameraAnalyzeStoryBtn").disabled = count === 0 || cam.isAnalyzing;
+    }
     $("camSwitchBtn").disabled = cam.isRecording || cam.isAnalyzing;
   }
 
@@ -2509,6 +2862,15 @@
         video: videoConstraints,
         audio: false
       });
+      if ($("cameraModal").hidden) {
+        try {
+          stream.getTracks().forEach(function (t) {
+            t.stop();
+          });
+        } catch (_) {}
+        stopCameraStream();
+        return;
+      }
       state.camera.stream = stream;
 
       const track = stream.getVideoTracks()[0];
@@ -2525,6 +2887,10 @@
             const minZoom = typeof caps.zoom.min === "number" ? caps.zoom.min : 1.0;
             const targetZoom = Math.min(minZoom, 1.0);
             await track.applyConstraints({ advanced: [{ zoom: targetZoom }] });
+            if ($("cameraModal").hidden) {
+              stopCameraStream();
+              return;
+            }
             if (zoomBadge) zoomBadge.textContent = "廣角倍率 " + targetZoom.toFixed(1) + "x";
           } else if (zoomBadge) {
             zoomBadge.textContent = "原生比例 1.0x";
@@ -2537,9 +2903,17 @@
       const videoEl = $("cameraVideo");
       videoEl.srcObject = stream;
       await videoEl.play();
+      if ($("cameraModal").hidden) {
+        stopCameraStream();
+        return;
+      }
 
       const prevWideChoice = state.camera.selectedDeviceId;
       await enumerateCameraDevices(!targetDeviceId);
+      if ($("cameraModal").hidden) {
+        stopCameraStream();
+        return;
+      }
       if (
         !targetDeviceId &&
         state.camera.selectedDeviceId &&
@@ -2707,11 +3081,22 @@
     }
   }
 
+  function setCameraStep(step) {
+    state.camera.step = step === "story" ? "story" : "capture";
+    const isStory = state.camera.step === "story";
+    if ($("cameraStepCapture")) $("cameraStepCapture").hidden = isStory;
+    if ($("cameraStepStory")) $("cameraStepStory").hidden = !isStory;
+    if ($("camSwitchBtn")) $("camSwitchBtn").hidden = isStory;
+  }
+
   function openCameraModal() {
     state.camera.elapsedSec = 0;
     state.camera.isAnalyzing = false;
+    state.camera.storyDraft = null;
     $("cameraLoadingOverlay").hidden = true;
     $("cameraSnapOverlay").hidden = true;
+    if ($("storyLoadingBox")) $("storyLoadingBox").hidden = true;
+    setCameraStep("capture");
     openModal("cameraModal");
     renderCameraThumbs();
     startCameraStream();
@@ -2720,9 +3105,12 @@
   function closeCameraModal() {
     stopVideoRecording(true);
     state.camera.frames = [];
+    state.camera.storyDraft = null;
     state.camera.isAnalyzing = false;
     $("cameraLoadingOverlay").hidden = true;
     $("cameraSnapOverlay").hidden = true;
+    if ($("storyLoadingBox")) $("storyLoadingBox").hidden = true;
+    setCameraStep("capture");
     closeModal("cameraModal");
   }
 
@@ -2784,6 +3172,288 @@
       String(text || "").replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim(),
       null
     );
+  }
+
+  function renderStoryDraftUI(storyObj) {
+    state.camera.storyDraft = storyObj || null;
+    const countEl = $("storyShotCountBadge");
+    if (countEl) countEl.textContent = "已納入 " + state.camera.frames.length + " 張照片";
+
+    const chipsWrap = $("storyDetectedChips");
+    if (chipsWrap) {
+      chipsWrap.innerHTML = "";
+      const objs = storyObj && Array.isArray(storyObj.detectedObjects) ? storyObj.detectedObjects : [];
+      objs.forEach(function (label) {
+        chipsWrap.appendChild(createEl("span", "story-detected-chip", "🔍 " + label));
+      });
+    }
+
+    if ($("storyTitleInput")) {
+      $("storyTitleInput").value =
+        (storyObj && storyObj.suggestedTitle) ||
+        ($("cameraTitleInput") ? $("cameraTitleInput").value.trim() : "") ||
+        "";
+    }
+    if ($("storyFocusSelect")) {
+      $("storyFocusSelect").value =
+        (storyObj && storyObj.keywordsFocus) ||
+        ($("cameraFocusTagSelect") ? $("cameraFocusTagSelect").value : "") ||
+        "";
+    }
+    if ($("storyTargetCountSelect") && $("cameraTargetCountSelect")) {
+      $("storyTargetCountSelect").value = $("cameraTargetCountSelect").value;
+    }
+
+    const summaryLines = [];
+    if (storyObj && storyObj.sceneSummary) summaryLines.push(storyObj.sceneSummary);
+    if (storyObj && storyObj.whoAndRelationship) summaryLines.push("【角色互動】" + storyObj.whoAndRelationship);
+    if (storyObj && storyObj.coreNeeds) summaryLines.push("【核心學習需求】" + storyObj.coreNeeds);
+    if ($("storySummaryInput")) {
+      $("storySummaryInput").value = summaryLines.join("\n");
+    }
+  }
+
+  async function callGeminiStoryFallback(frames, note, sceneTitle, focusTag, existingStory, refinement) {
+    const apiKey = state.settings.geminiApiKey.trim();
+    if (!apiKey) return null;
+    const model = state.settings.geminiModel || "gemini-2.5-flash";
+    const endpoint =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent?key=" +
+      encodeURIComponent(apiKey);
+
+    const promptText = [
+      "Observe these photos and summarize the real-world English learning scenario story and needs in Traditional Chinese (Taiwan). Do NOT generate vocabulary cards yet.",
+      sceneTitle ? "Title hint: " + sceneTitle : "",
+      focusTag ? "Focus tag: " + focusTag : "",
+      note ? "User note: " + note : "",
+      existingStory ? "Previous story draft: " + JSON.stringify(existingStory) : "",
+      refinement ? "User refinement: " + refinement : "",
+      'Return ONLY valid JSON: {"suggestedTitle":"...","sceneSummary":"...","detectedObjects":["..."],"whoAndRelationship":"...","coreNeeds":"...","keywordsFocus":"..."}'
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const parts = [{ text: promptText }].concat(
+      frames.slice(0, 10).map(function (f) {
+        return { inlineData: { mimeType: "image/jpeg", data: f.base64 } };
+      })
+    );
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: parts }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.4 }
+      })
+    });
+    if (!res.ok) throw new Error("Gemini Story HTTP " + res.status);
+    const data = await res.json();
+    const text =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].text;
+    return safeJsonParse(
+      String(text || "").replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim(),
+      null
+    );
+  }
+
+  async function analyzeCapturedSceneStory(refinementText) {
+    if (state.camera.frames.length === 0 || state.camera.isAnalyzing) return;
+
+    const isRefine = Boolean(refinementText);
+    if (!isRefine) {
+      stopVideoRecording(true);
+    }
+    state.camera.isAnalyzing = true;
+    updateCameraControlsUI();
+
+    const loadingOverlay = $("cameraLoadingOverlay");
+    const loadingText = $("cameraLoadingText");
+    const storyLoading = $("storyLoadingBox");
+    if (state.camera.step === "story" && storyLoading) {
+      storyLoading.hidden = false;
+      $("storyLoadingText").textContent = "AI 正在依你的補充細節重新調整情境故事...";
+    } else if (loadingOverlay) {
+      loadingOverlay.hidden = false;
+      loadingText.textContent = "AI 正在先看懂畫面、整理情境故事與學習需求...";
+    }
+
+    const note = $("cameraNoteInput") ? $("cameraNoteInput").value.trim() : "";
+    const customTitle = $("cameraTitleInput") ? $("cameraTitleInput").value.trim() : "";
+    const focusTag = $("cameraFocusTagSelect") ? $("cameraFocusTagSelect").value : "";
+    const framesCopy = state.camera.frames.slice();
+
+    try {
+      let storyRes = null;
+      if (getGasUrl()) {
+        try {
+          const gasRes = await gasPost({
+            action: "analyzeSceneStory",
+            images: framesCopy.map(function (f) {
+              return f.dataUrl;
+            }),
+            sceneNote: note,
+            sceneTitle: isRefine && $("storyTitleInput") ? $("storyTitleInput").value.trim() : customTitle,
+            focusTag: isRefine && $("storyFocusSelect") ? $("storyFocusSelect").value : focusTag,
+            existingStory: isRefine ? state.camera.storyDraft : null,
+            refinement: refinementText || ""
+          });
+          storyRes = (gasRes && gasRes.story) || extractJsonFromRelay(gasRes);
+        } catch (gasErr) {
+          if (!state.settings.geminiApiKey.trim()) throw gasErr;
+        }
+      }
+
+      if (!storyRes && state.settings.geminiApiKey.trim()) {
+        storyRes = await callGeminiStoryFallback(
+          framesCopy,
+          note,
+          customTitle,
+          focusTag,
+          isRefine ? state.camera.storyDraft : null,
+          refinementText || ""
+        );
+      }
+
+      if (!storyRes || (!storyRes.sceneSummary && !storyRes.suggestedTitle)) {
+        throw new Error("AI 未能整理出情境故事內容，請再試一次");
+      }
+
+      renderStoryDraftUI(storyRes);
+      if ($("storyRefineInput")) $("storyRefineInput").value = "";
+      setCameraStep("story");
+      showToast(isRefine ? "已依你的補充調整情境故事！" : "已看懂畫面並整理故事，請確認後再生成字卡！", "success");
+    } catch (err) {
+      showToast("故事分析失敗：" + err.message, "error");
+    } finally {
+      state.camera.isAnalyzing = false;
+      if (loadingOverlay) loadingOverlay.hidden = true;
+      if (storyLoading) storyLoading.hidden = true;
+      updateCameraControlsUI();
+    }
+  }
+
+  async function confirmStoryAndGenerateCards() {
+    if (state.camera.frames.length === 0 || state.camera.isAnalyzing) return;
+    state.camera.isAnalyzing = true;
+    updateCameraControlsUI();
+
+    const storyLoading = $("storyLoadingBox");
+    if (storyLoading) {
+      storyLoading.hidden = false;
+      $("storyLoadingText").textContent = "正在依確認後的故事生成雙語字卡並同步雲端...";
+    }
+
+    const finalTitle = $("storyTitleInput") ? $("storyTitleInput").value.trim() : "";
+    const finalSummary = $("storySummaryInput") ? $("storySummaryInput").value.trim() : "";
+    const focusTag = $("storyFocusSelect") ? $("storyFocusSelect").value : "";
+    const targetCount = $("storyTargetCountSelect")
+      ? Number($("storyTargetCountSelect").value) || 20
+      : 20;
+    const alsoDialog = Boolean($("storyAlsoDialogCheck") && $("storyAlsoDialogCheck").checked);
+    const note = $("cameraNoteInput") ? $("cameraNoteInput").value.trim() : "";
+
+    const confirmedStory = Object.assign({}, state.camera.storyDraft || {}, {
+      suggestedTitle: finalTitle || (state.camera.storyDraft && state.camera.storyDraft.suggestedTitle) || "",
+      summary: finalSummary || (state.camera.storyDraft && state.camera.storyDraft.sceneSummary) || "",
+      keywordsFocus: focusTag
+    });
+
+    const framesCopy = state.camera.frames.slice();
+    try {
+      let analyzed = null;
+      let savedInGasAlready = false;
+
+      if (getGasUrl()) {
+        try {
+          const gasRes = await gasPost(
+            {
+              action: "analyzeScene",
+              images: framesCopy.map(function (f) {
+                return f.dataUrl;
+              }),
+              sceneNote: [note, finalSummary].filter(Boolean).join("｜"),
+              sceneTitle: finalTitle,
+              focusTag: focusTag,
+              targetCount: targetCount,
+              storyBrief: confirmedStory,
+              alsoGenerateDialog: alsoDialog
+            },
+            75000
+          );
+          const candidate = (gasRes && gasRes.scenario) || extractJsonFromRelay(gasRes);
+          const candidateCards =
+            candidate && (Array.isArray(candidate.cards) ? candidate.cards : candidate.items);
+          if (candidate && Array.isArray(candidateCards) && candidateCards.length > 0) {
+            analyzed = candidate;
+            savedInGasAlready = Boolean(gasRes && gasRes.scenario);
+          }
+        } catch (gasErr) {
+          if (!state.settings.geminiApiKey.trim()) throw gasErr;
+        }
+      }
+
+      if (!analyzed && state.settings.geminiApiKey.trim()) {
+        analyzed = await callGeminiVisionFallback(
+          framesCopy,
+          [focusTag, finalSummary, note].filter(Boolean).join(" / "),
+          targetCount
+        );
+      }
+
+      const finalCards =
+        analyzed && (Array.isArray(analyzed.cards) ? analyzed.cards : analyzed.items);
+      if (!analyzed || !Array.isArray(finalCards) || finalCards.length === 0) {
+        throw new Error("未能依據故事生成足夠字卡，請調整描述後重試");
+      }
+
+      const created = addOrUpdateScenario(
+        {
+          id: analyzed.id || "scene_" + Date.now(),
+          title: finalTitle || analyzed.title || "📷 場景故事學習包",
+          subtitle: analyzed.subtitle || "依確認情境故事生成（" + finalCards.length + " 題）",
+          category: analyzed.category || focusTag || "場景拍攝",
+          icon: "📷",
+          source: "camera",
+          createdAt: analyzed.createdAt || formatNow(),
+          items: finalCards,
+          storyBrief: analyzed.storyBrief || confirmedStory,
+          chatHistory: Array.isArray(analyzed.chatHistory) ? analyzed.chatHistory : [],
+          dialog: analyzed.dialog || null,
+          dialogues: Array.isArray(analyzed.dialogues) ? analyzed.dialogues : []
+        },
+        { skipCloud: savedInGasAlready }
+      );
+
+      if (!created) throw new Error("字卡格式化失敗");
+
+      state.camera.frames = [];
+      state.camera.storyDraft = null;
+      if ($("cameraNoteInput")) $("cameraNoteInput").value = "";
+      if ($("cameraTitleInput")) $("cameraTitleInput").value = "";
+      closeCameraModal();
+      selectScenario(created.id);
+      switchTab("cards");
+      showToast("故事定案完成！已建立「" + created.title + "」（" + created.items.length + "張字卡）🎉", "success");
+
+      if (alsoDialog && !created.dialog) {
+        generateScenarioDialog();
+      }
+    } catch (err) {
+      showToast("生成字卡失敗：" + err.message, "error");
+    } finally {
+      state.camera.isAnalyzing = false;
+      if (storyLoading) storyLoading.hidden = true;
+      updateCameraControlsUI();
+    }
   }
 
   async function analyzeCapturedScene() {
@@ -2868,6 +3538,7 @@
           source: "camera",
           createdAt: analyzed.createdAt || formatNow(),
           items: finalCards,
+          storyBrief: analyzed.storyBrief || (note ? { summary: note } : null),
           chatHistory: Array.isArray(analyzed.chatHistory) ? analyzed.chatHistory : [],
           dialogues: Array.isArray(analyzed.dialogues) ? analyzed.dialogues : []
         },
@@ -2899,6 +3570,38 @@
   // =========================================================================
   // AI Scenario Co-Creation & Discussion Engine (v004 scenarioDiscuss)
   // =========================================================================
+  function renderDiscussStoryCard(active) {
+    const cardEl = $("discussStoryCard");
+    if (!cardEl) return;
+    if (state.discuss.mode !== "edit" || !active) {
+      cardEl.hidden = true;
+      return;
+    }
+    cardEl.hidden = false;
+    if ($("discussCardCountBadge")) {
+      $("discussCardCountBadge").textContent = (active.items ? active.items.length : 0) + " 張字卡";
+    }
+    const sb = active.storyBrief;
+    const summaryText =
+      (sb && sb.summary) ||
+      active.subtitle ||
+      "尚未記錄情境故事摘要，歡迎直接在下方補充你的實際經歷！";
+    const metaParts = [summaryText];
+    if (sb && sb.whoAndRelationship) metaParts.push("角色：" + sb.whoAndRelationship);
+    if (sb && sb.coreNeeds) metaParts.push("需求：" + sb.coreNeeds);
+    $("discussStoryBody").textContent = metaParts.join(" ｜ ");
+
+    const addWrap = $("discussStoryAdditions");
+    if (addWrap) {
+      addWrap.innerHTML = "";
+      const additions = sb && Array.isArray(sb.additions) ? sb.additions : [];
+      additions.slice(-6).forEach(function (ad) {
+        const prefix = ad.time ? "[" + ad.time + "] " : "➕ ";
+        addWrap.appendChild(createEl("div", "discuss-story-addition-item", prefix + ad.text));
+      });
+    }
+  }
+
   function setDiscussMode(mode) {
     const active = getActiveScenario();
     if (mode === "edit" && !active) {
@@ -2908,9 +3611,12 @@
 
     $("discussNewModeBtn").className = "btn btn-sm " + (mode === "new" ? "btn-cyan" : "btn-outline");
     $("discussEditModeBtn").className = "btn btn-sm " + (mode === "edit" ? "btn-cyan" : "btn-outline");
+    if ($("discussExpandActions")) {
+      $("discussExpandActions").hidden = mode !== "edit";
+    }
 
     if (mode === "edit" && active) {
-      $("discussTargetBadge").textContent = "微調情境：" + active.title;
+      $("discussTargetBadge").textContent = "擴充情境：" + active.title;
       const existingHistory = Array.isArray(active.chatHistory) ? active.chatHistory : [];
       state.discuss.messages =
         existingHistory.length > 0
@@ -2923,28 +3629,28 @@
                   active.title +
                   "」（共 " +
                   active.items.length +
-                  " 張字卡）。請告訴我想追加的單字、難度調整或生活情境，討論滿意後點擊「✨ 確認定案生成字卡」即可更新！"
+                  " 張字卡）。你可以直接在下方輸入或語音補充新故事，點擊「➕ 依新敘述追加新字卡」保留現有字卡並只新增不重複字卡，或點擊「🎭 依最新故事重寫 20 句對話」！"
               }
             ];
       state.discuss.suggestedTitle = active.title;
     } else {
-      $("discussTargetBadge").textContent = "全新情境討論中";
+      $("discussTargetBadge").textContent = "全新情境共創中";
       state.discuss.messages = [
         {
           role: "ai",
           text:
-            "嗨！我是你的 AI 英語情境規劃顧問。告訴我你想學習的主題、對象年齡或生活場合（例如：「帶 5 歲小孩去超商買東西的 10 個生活英文」），我們可以先來回討論調整，滿意後再點擊「✨ 確認定案生成字卡」！",
+            "嗨！我是你的 AI 英語情境規劃顧問。告訴我你想學習的主題、對象年齡或生活場合（例如：「帶 5 歲小孩去超商買東西的 10 個生活英文」），我們可以先來回討論調整，滿意後再點擊「✨ 重新定案覆寫字卡」生成全新情境！",
         }
       ];
       state.discuss.suggestedTitle = "";
     }
+    renderDiscussStoryCard(active);
     renderDiscussMessages();
   }
 
   function openDiscussModal() {
     const active = getActiveScenario();
-    const preferEdit = Boolean(active && active.source !== "builtin");
-    setDiscussMode(preferEdit ? "edit" : "new");
+    setDiscussMode(active ? "edit" : "new");
     openModal("discussModal");
   }
 
@@ -2964,6 +3670,140 @@
       feed.appendChild(box);
     });
     feed.scrollTop = feed.scrollHeight;
+  }
+
+  async function expandActiveScenarioStory(expandMode) {
+    if (state.discuss.isBusy) return;
+    const active = getActiveScenario();
+    if (!active) {
+      showToast("請先選擇一個學習情境", "warn");
+      return;
+    }
+
+    const inputEl = $("discussInput");
+    let narrative = inputEl.value.trim();
+    if (expandMode === "cards" && !narrative) {
+      showToast("請先輸入或語音口述要補充的新故事敘述", "warn");
+      return;
+    }
+    if (expandMode === "dialog" && !narrative) {
+      narrative =
+        (active.storyBrief && active.storyBrief.summary) ||
+        "依據目前最新情境故事與現有字卡重新編寫 20 句生活對話";
+    }
+
+    state.discuss.isBusy = true;
+    const addBtn = $("discussExpandCardsBtn");
+    const dlgBtn = $("discussRewriteDialogBtn");
+    const sendBtn = $("discussSendBtn");
+    const finBtn = $("discussFinalizeBtn");
+    [addBtn, dlgBtn, sendBtn, finBtn].forEach(function (b) {
+      if (b) b.disabled = true;
+    });
+    if (expandMode === "cards" && addBtn) addBtn.textContent = "⏳ 正在生成不重複新字卡...";
+    if (expandMode === "dialog" && dlgBtn) dlgBtn.textContent = "⏳ 正在依最新故事重寫對話...";
+
+    try {
+      let result = null;
+      let savedInGas = false;
+
+      if (getGasUrl()) {
+        const gasRes = await gasPost(
+          {
+            action: "expandScenarioStory",
+            scenario: window.ScenarioLibrary.toGasScenario(active),
+            newNarrative: narrative,
+            mode: expandMode,
+            targetCount: 12
+          },
+          75000
+        );
+        result = (gasRes && gasRes.result) || gasRes;
+        savedInGas = Boolean(result && result.scenario);
+      } else if (state.settings.geminiApiKey.trim()) {
+        if (expandMode === "dialog") {
+          active.storyBrief = window.ScenarioLibrary.normalizeStoryBrief(
+            Object.assign({}, active.storyBrief || { summary: active.title }, {
+              additions: ((active.storyBrief && active.storyBrief.additions) || []).concat([
+                { time: formatNow(), text: narrative }
+              ])
+            })
+          );
+          await generateScenarioDialog();
+          renderDiscussStoryCard(active);
+          if (inputEl) inputEl.value = "";
+          return;
+        }
+        const existingWords = (active.items || []).map(function (c) { return c.word; }).join(", ");
+        const prompt = [
+          "Expand existing English scenario '" + active.title + "' with 10 NEW non-duplicate cards based on new narrative: " + narrative,
+          "Avoid existing words: " + existingWords,
+          'Return JSON: {"reply":"...","cards":[{"word":"...","phonetic":"...","meaning":"...","example":"...","exampleZh":"...","note":"..."}]}'
+        ].join("\n");
+        const aiRes = await callGeminiJson(prompt);
+        const existingSet = new Set((active.items || []).map(function (c) { return c.word.toLowerCase(); }));
+        const newNormCards = ((aiRes && aiRes.cards) || [])
+          .filter(function (c) {
+            return c && c.word && !existingSet.has(String(c.word).trim().toLowerCase());
+          })
+          .map(function (c, i) {
+            return window.ScenarioLibrary.normalizeItem(c, (active.items || []).length + i);
+          })
+          .filter(Boolean);
+        const updatedBrief = window.ScenarioLibrary.normalizeStoryBrief(
+          Object.assign({}, active.storyBrief || { summary: active.title }, {
+            additions: ((active.storyBrief && active.storyBrief.additions) || []).concat([
+              { time: formatNow(), text: narrative }
+            ])
+          })
+        );
+        result = {
+          addedCardsCount: newNormCards.length,
+          message: (aiRes && aiRes.reply) || "已追加 " + newNormCards.length + " 張新字卡！",
+          scenario: Object.assign({}, active, {
+            items: (active.items || []).concat(newNormCards),
+            storyBrief: updatedBrief,
+            chatHistory: (active.chatHistory || []).concat([
+              { role: "user", text: "➕ [情境故事補充] " + narrative },
+              { role: "ai", text: (aiRes && aiRes.reply) || "已追加 " + newNormCards.length + " 張新字卡！" }
+            ])
+          })
+        };
+      } else {
+        throw new Error("目前為離線狀態且未設定 API Key，無法擴充情境");
+      }
+
+      if (result && result.scenario) {
+        const updated = addOrUpdateScenario(result.scenario, { skipCloud: savedInGas });
+        if (updated) {
+          if (updated.dialog) {
+            saveDialogToCache(updated.id, updated.dialog);
+          }
+          if (inputEl) inputEl.value = "";
+          state.discuss.messages = Array.isArray(updated.chatHistory) ? updated.chatHistory.slice() : state.discuss.messages;
+          renderDiscussStoryCard(updated);
+          renderDiscussMessages();
+          renderAll();
+          showToast(result.message || "已完成情境故事擴充！🎉", "success");
+          if (expandMode === "dialog") {
+            closeModal("discussModal");
+            switchTab("player");
+            switchHearingConsoleTab("dialog");
+          }
+        }
+      } else {
+        throw new Error("未收到有效擴充結果");
+      }
+    } catch (err) {
+      showToast("故事擴充失敗：" + err.message, "error");
+    } finally {
+      state.discuss.isBusy = false;
+      [addBtn, dlgBtn, sendBtn, finBtn].forEach(function (b) {
+        if (b) b.disabled = false;
+      });
+      if (addBtn) addBtn.textContent = "➕ 依新敘述追加新字卡";
+      if (dlgBtn) dlgBtn.textContent = "🎭 依最新故事重寫 20 句對話";
+    }
   }
 
   async function runScenarioDiscuss(finalize) {
@@ -2991,9 +3831,12 @@
     state.discuss.isBusy = true;
     const sendBtn = $("discussSendBtn");
     const finBtn = $("discussFinalizeBtn");
-    sendBtn.disabled = true;
-    finBtn.disabled = true;
-    finBtn.textContent = finalize ? "⏳ 正在定案生成並同步..." : "✨ 確認定案生成字卡";
+    const addBtn = $("discussExpandCardsBtn");
+    const dlgBtn = $("discussRewriteDialogBtn");
+    [sendBtn, finBtn, addBtn, dlgBtn].forEach(function (b) {
+      if (b) b.disabled = true;
+    });
+    finBtn.textContent = finalize ? "⏳ 正在定案生成並同步..." : "✨ 重新定案覆寫字卡";
 
     const active = getActiveScenario();
     const existingPayload =
@@ -3003,6 +3846,7 @@
 
     try {
       let discussResult = null;
+      let savedInGas = false;
 
       if (getGasUrl()) {
         const gasRes = await gasPost({
@@ -3012,14 +3856,32 @@
           finalize: Boolean(finalize)
         });
         discussResult = (gasRes && gasRes.result) || gasRes;
+        savedInGas = Boolean(discussResult && discussResult.scenario);
       } else if (state.settings.geminiApiKey.trim()) {
         const prompt = [
-          "Co-create an English learning scenario in Traditional Chinese.",
+          "Co-create an English learning scenario for elementary/parent-child learners in Traditional Chinese.",
           "Finalize=" + String(Boolean(finalize)),
           JSON.stringify(state.discuss.messages),
-          'Return JSON: {"reply":"...","suggestedTitle":"...","cards":[]}'
+          'Return ONLY valid JSON: {"reply":"...","suggestedTitle":"...","cards":' +
+            (finalize
+              ? '[{"word":"...","phonetic":"...","meaning":"...","example":"...","exampleZh":"...","note":"..."}]'
+              : "[]") +
+            "}"
         ].join("\n");
         discussResult = await callGeminiJson(prompt);
+        if (finalize && discussResult && Array.isArray(discussResult.cards) && discussResult.cards.length > 0) {
+          const sid = (existingPayload && existingPayload.id) || "ai_" + Date.now();
+          discussResult.scenario = {
+            id: sid,
+            title: discussResult.suggestedTitle || (existingPayload && existingPayload.title) || "💬 AI 共創學習情境",
+            source: (existingPayload && existingPayload.source) || "ai_chat",
+            createdAt: (existingPayload && existingPayload.createdAt) || formatNow(),
+            chatHistory: state.discuss.messages.concat([
+              { role: "ai", text: discussResult.reply || "已完成字卡定案！" }
+            ]),
+            cards: discussResult.cards
+          };
+        }
       } else {
         throw new Error("目前為離線狀態且未連線 GAS，無法進行即時 AI 討論");
       }
@@ -3027,7 +3889,7 @@
       if (finalize) {
         const newScenario = discussResult && discussResult.scenario;
         if (newScenario) {
-          const saved = addOrUpdateScenario(newScenario, { skipCloud: true });
+          const saved = addOrUpdateScenario(newScenario, { skipCloud: savedInGas });
           if (saved) {
             closeModal("discussModal");
             selectScenario(saved.id);
@@ -3041,7 +3903,7 @@
 
       const replyText =
         (discussResult && discussResult.reply) ||
-        "收到！還有需要補充的條件嗎？若已確認可點擊「確認定案生成字卡」。";
+        "收到！還有需要補充的條件嗎？若已確認可點擊「✨ 重新定案覆寫字卡」。";
       if (discussResult && discussResult.suggestedTitle) {
         state.discuss.suggestedTitle = discussResult.suggestedTitle;
       }
@@ -3051,9 +3913,10 @@
       showToast("討論連線失敗：" + err.message, "error");
     } finally {
       state.discuss.isBusy = false;
-      sendBtn.disabled = false;
-      finBtn.disabled = false;
-      finBtn.textContent = "✨ 確認定案生成字卡";
+      [sendBtn, finBtn, addBtn, dlgBtn].forEach(function (b) {
+        if (b) b.disabled = false;
+      });
+      finBtn.textContent = "✨ 重新定案覆寫字卡";
     }
   }
 
@@ -3063,11 +3926,17 @@
   // 2. 20-Line A/B Scenario Dialog Generator & Deep Q&A Player
   // =========================================================================
   function switchHearingConsoleTab(tabName) {
-    const isAlt = tabName === "alt";
-    $("consolePaneAlt").hidden = !isAlt;
-    $("consolePaneDialog").hidden = isAlt;
-    $("consoleTabAltBtn").className = "btn btn-sm " + (isAlt ? "btn-cyan" : "btn-outline");
-    $("consoleTabDialogBtn").className = "btn btn-sm " + (!isAlt ? "btn-cyan" : "btn-outline");
+    const mode = tabName === "dialog" || tabName === "carousel" ? tabName : "alt";
+    $("consolePaneAlt").hidden = mode !== "alt";
+    $("consolePaneDialog").hidden = mode !== "dialog";
+    if ($("consolePaneCarousel")) {
+      $("consolePaneCarousel").hidden = mode !== "carousel";
+    }
+    $("consoleTabAltBtn").className = "btn btn-sm " + (mode === "alt" ? "btn-cyan" : "btn-outline");
+    $("consoleTabDialogBtn").className = "btn btn-sm " + (mode === "dialog" ? "btn-cyan" : "btn-outline");
+    if ($("consoleTabCarouselBtn")) {
+      $("consoleTabCarouselBtn").className = "btn btn-sm " + (mode === "carousel" ? "btn-cyan" : "btn-outline");
+    }
   }
 
   function buildAltLoopQueue() {
@@ -3127,7 +3996,12 @@
       btn.className = "btn btn-green";
     }
 
-    const q = state.altLoop.queue.length ? state.altLoop.queue : buildAltLoopQueue();
+    const q =
+      state.altLoop.status === "idle"
+        ? buildAltLoopQueue()
+        : state.altLoop.queue.length
+        ? state.altLoop.queue
+        : buildAltLoopQueue();
     const item = q[state.altLoop.currentIndex];
     if (state.altLoop.status === "idle") {
       $("altNowText").textContent = item
@@ -3144,11 +4018,8 @@
   }
 
   async function runAltLoopTrack() {
-    stopRepeatPronounce();
-    if (state.player.status !== "idle") stopCarouselPlayer();
-    if (state.dialogPlayer.status !== "idle") stopDialogPlayer();
+    stopAllAudioLoops("altLoop");
     clearAltLoopTimer();
-    stopAllSpeech();
 
     const queue = buildAltLoopQueue();
     if (queue.length === 0) {
@@ -3161,8 +4032,13 @@
     const item = queue[state.altLoop.currentIndex];
     if (!item) return;
 
+    const active = getActiveScenario();
     state.altLoop.status = "playing";
-    updateMediaSession(item);
+    updateMediaSession("altLoop", {
+      title: item.word,
+      artist: item.meaningZh,
+      album: (active ? active.title : "情境") + " · 單字例句交替"
+    });
     renderAltLoopUI();
 
     const isAlive = function () {
@@ -3435,19 +4311,21 @@
   }
 
   function buildPairShortTip(lineA, lineB) {
-    const tips = [lineA && lineA.shortTip, lineB && lineB.shortTip].filter(Boolean);
-    if (tips.length > 0) {
-      return tips.join("。");
-    }
-    return "";
+    const rawA = String((lineA && lineA.shortTip) || "").trim();
+    const rawB = String((lineB && lineB.shortTip) || "").trim();
+    const combined = rawA && rawB && rawA.length + rawB.length <= 34
+      ? rawA.replace(/[。；，]+$/, "") + "；" + rawB
+      : rawA || rawB;
+    if (!combined) return "";
+    if (combined.length <= 35) return combined;
+    const cut = combined.slice(0, 35);
+    const pIdx = Math.max(cut.lastIndexOf("。"), cut.lastIndexOf("；"), cut.lastIndexOf("，"));
+    return (pIdx >= 14 ? cut.slice(0, pIdx) : cut) + "。";
   }
 
   async function runDialogTrack() {
-    stopRepeatPronounce();
-    if (state.player.status !== "idle") stopCarouselPlayer();
-    if (state.altLoop.status !== "idle") stopAltLoop();
+    stopAllAudioLoops("dialogPlayer");
     clearDialogTimer();
-    stopAllSpeech();
 
     const active = getActiveScenario();
     const lines = active && active.dialog ? active.dialog.lines : [];
@@ -3467,6 +4345,11 @@
 
     const session = ++state.dialogPlayer.sessionId;
     state.dialogPlayer.status = "playing";
+    updateMediaSession("dialogPlayer", {
+      title: "第 " + (roundIdx + 1) + "/" + totalRounds + " 組：" + lineA.en,
+      artist: lineB ? lineB.en : lineA.zh,
+      album: (active ? active.title : "情境") + " · 20句 A/B 配對對話"
+    });
     renderDialogSection();
 
     const isAlive = function () {
@@ -3606,8 +4489,19 @@
       });
     });
 
-    // Scenario actions
+    // Scenario actions & v007 manage menu auto-close
+    const closeManageMenu = function () {
+      const menu = $("scenarioManageMenu");
+      if (menu) menu.open = false;
+    };
+    document.addEventListener("click", function (ev) {
+      const menu = $("scenarioManageMenu");
+      if (menu && menu.open && !menu.contains(ev.target)) {
+        menu.open = false;
+      }
+    });
     $("openCustomScenarioBtn").addEventListener("click", function () {
+      closeManageMenu();
       openModal("customScenarioModal");
     });
     $("closeCustomModalBtn").addEventListener("click", function () {
@@ -3638,8 +4532,14 @@
       };
       reader.readAsText(file, "UTF-8");
     });
-    $("exportScenariosBtn").addEventListener("click", exportAllScenariosJson);
-    $("deleteCustomScenarioBtn").addEventListener("click", deleteActiveCustomScenario);
+    $("exportScenariosBtn").addEventListener("click", function () {
+      closeManageMenu();
+      exportAllScenariosJson();
+    });
+    $("deleteCustomScenarioBtn").addEventListener("click", function () {
+      closeManageMenu();
+      deleteActiveCustomScenario();
+    });
 
     // Chat
     $("chatForm").addEventListener("submit", handleChatSubmit);
@@ -3796,13 +4696,18 @@
       if (state.player.status !== "idle") stopCarouselPlayer();
     });
 
-    // v005 Dedicated Headphone Hearing Loop Console Events
+    // v007 Unified Headphone Hearing Console Sub-Tabs (Alt / Dialog / Carousel)
     $("consoleTabAltBtn").addEventListener("click", function () {
       switchHearingConsoleTab("alt");
     });
     $("consoleTabDialogBtn").addEventListener("click", function () {
       switchHearingConsoleTab("dialog");
     });
+    if ($("consoleTabCarouselBtn")) {
+      $("consoleTabCarouselBtn").addEventListener("click", function () {
+        switchHearingConsoleTab("carousel");
+      });
+    }
 
     // v006 High-Naturalness Voice Engine & Independent EN/ZH Rate Controls
     $("consoleEnVoiceSelect").addEventListener("change", function (ev) {
@@ -3941,6 +4846,21 @@
     $("discussEditModeBtn").addEventListener("click", function () {
       setDiscussMode("edit");
     });
+    if ($("discussVoiceBtn")) {
+      $("discussVoiceBtn").addEventListener("click", function () {
+        startOneShotDictation($("discussInput"), $("discussVoiceBtn"), "zh-TW");
+      });
+    }
+    if ($("discussExpandCardsBtn")) {
+      $("discussExpandCardsBtn").addEventListener("click", function () {
+        expandActiveScenarioStory("cards");
+      });
+    }
+    if ($("discussRewriteDialogBtn")) {
+      $("discussRewriteDialogBtn").addEventListener("click", function () {
+        expandActiveScenarioStory("dialog");
+      });
+    }
     $("discussForm").addEventListener("submit", function (ev) {
       ev.preventDefault();
       runScenarioDiscuss(false);
@@ -3965,6 +4885,45 @@
       }
     });
     $("cameraAnalyzeBtn").addEventListener("click", analyzeCapturedScene);
+    if ($("cameraAnalyzeStoryBtn")) {
+      $("cameraAnalyzeStoryBtn").addEventListener("click", function () {
+        analyzeCapturedSceneStory("");
+      });
+    }
+    if ($("storyBackToCamBtn")) {
+      $("storyBackToCamBtn").addEventListener("click", function () {
+        setCameraStep("capture");
+        if (!state.camera.stream && !$("cameraModal").hidden) {
+          startCameraStream();
+        }
+      });
+    }
+    if ($("storyRefineMicBtn")) {
+      $("storyRefineMicBtn").addEventListener("click", function () {
+        startOneShotDictation($("storyRefineInput"), $("storyRefineMicBtn"), "zh-TW");
+      });
+    }
+    if ($("storyRefineBtn")) {
+      $("storyRefineBtn").addEventListener("click", function () {
+        const refText = $("storyRefineInput") ? $("storyRefineInput").value.trim() : "";
+        if (!refText) {
+          showToast("請先輸入或口述補充想調整的細節", "warn");
+          return;
+        }
+        analyzeCapturedSceneStory(refText);
+      });
+    }
+    if ($("storyConfirmGenerateBtn")) {
+      $("storyConfirmGenerateBtn").addEventListener("click", confirmStoryAndGenerateCards);
+    }
+    if ($("cameraTargetCountSelect") && $("storyTargetCountSelect")) {
+      $("cameraTargetCountSelect").addEventListener("change", function (ev) {
+        $("storyTargetCountSelect").value = ev.target.value;
+      });
+      $("storyTargetCountSelect").addEventListener("change", function (ev) {
+        $("cameraTargetCountSelect").value = ev.target.value;
+      });
+    }
 
     // Settings Modal
     $("openSettingsBtn").addEventListener("click", function () {

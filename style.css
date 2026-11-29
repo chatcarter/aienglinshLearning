@@ -2063,11 +2063,257 @@ textarea {
   }
 
   .camera-action-buttons,
+  .camera-shutter-row,
   .camera-meta-grid,
+  .story-edit-grid,
+  .story-confirm-options,
   .discuss-actions-row,
+  .discuss-expand-actions,
   .alt-repeat-grid {
     grid-template-columns: 1fr;
   }
+
+  .story-refine-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* =========================================================================
+   v007 UI Ergonomics, Manage Menu, Collapsible Console & Story Workbench
+   ========================================================================= */
+.manage-menu {
+  position: relative;
+  display: inline-block;
+}
+
+.manage-menu-trigger {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.manage-menu-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.manage-menu-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 190px;
+  background: #23282d;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.manage-menu-popover .btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.console-primary-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.console-details-box {
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+
+.console-details-box > summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--cyan);
+  user-select: none;
+  padding: 2px 0;
+}
+
+.console-details-body {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.camera-step-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.camera-shutter-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 0.9fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.camera-shutter-main {
+  font-size: 1rem;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(255, 159, 67, 0.35);
+}
+
+.story-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.story-detected-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.story-detected-chip {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(0, 229, 255, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  color: var(--cyan);
+}
+
+.story-edit-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px;
+}
+
+.story-refine-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+
+.story-refine-box label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.story-refine-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.story-refine-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-confirm-options {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.story-loading-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px;
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid rgba(0, 229, 255, 0.4);
+  border-radius: var(--radius-sm);
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.story-confirm-btn {
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.discuss-story-card {
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.discuss-story-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cyan);
+  font-size: 0.9rem;
+}
+
+.discuss-story-body {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+.discuss-story-additions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.discuss-story-addition-item {
+  font-size: 0.8rem;
+  color: var(--amber);
+  background: rgba(0, 0, 0, 0.22);
+  border-left: 2px solid var(--amber);
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+.discuss-input-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.discuss-input-head label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.discuss-expand-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
 /* Toast Notifications */

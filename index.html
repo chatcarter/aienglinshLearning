@@ -41,17 +41,22 @@
             📷 場景拍攝
           </button>
           <button type="button" class="btn btn-green btn-sm" id="openDiscussBtn">
-            ✨ AI 共創情境
+            📖 情境故事／AI 共創
           </button>
-          <button type="button" class="btn btn-amber btn-sm" id="openCustomScenarioBtn">
-            ＋ 新增 / 匯入情境
-          </button>
-          <button type="button" class="btn btn-outline btn-sm" id="exportScenariosBtn">
-            ⬇ 匯出 JSON
-          </button>
-          <button type="button" class="btn btn-outline btn-sm" id="deleteCustomScenarioBtn" hidden>
-            🗑 刪除此自訂情境
-          </button>
+          <details class="manage-menu" id="scenarioManageMenu">
+            <summary class="btn btn-outline btn-sm manage-menu-trigger">⋯ 管理</summary>
+            <div class="manage-menu-popover">
+              <button type="button" class="btn btn-amber btn-sm" id="openCustomScenarioBtn">
+                ＋ 新增 / 匯入情境
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="exportScenariosBtn">
+                ⬇ 匯出 JSON
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="deleteCustomScenarioBtn" hidden>
+                🗑 刪除此自訂情境
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -70,7 +75,7 @@
       </button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="player" id="tabBtnPlayer">
         <span class="tab-icon">🎧</span>
-        <span class="tab-label">耳機輪播聽力</span>
+        <span class="tab-label">耳機聽力</span>
       </button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="youtube" id="tabBtnYoutube">
         <span class="tab-icon">📺</span>
@@ -222,42 +227,27 @@
             </div>
           </div>
 
-          <!-- Dedicated Headphone Hearing Loop Console (v006) -->
+          <!-- Quick Jump List -->
+          <div class="card-grid-section">
+            <h3>目前字卡清單一覽（點擊快速切換）</h3>
+            <div class="card-quick-grid" id="cardQuickGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 3: Unified Headphone Hearing Console (v007) -->
+      <section class="tab-panel" id="panel-player" role="tabpanel" aria-labelledby="tabBtnPlayer" hidden>
+        <div class="panel-card">
           <div class="hearing-console" id="hearingLoopConsole">
             <div class="hearing-console-header">
               <div>
-                <h3>🎧 耳機聽力迴圈控制台</h3>
-                <p class="panel-desc">鎖定高自然度語音與獨立中／英雙語速，支援「單字例句交替迴圈」與「A/B 一問一答配對播報」</p>
+                <h3>🎧 耳機聽力控制台</h3>
+                <p class="panel-desc">鎖定高自然度語音與獨立中／英雙語速，一鍵切換「單字例句交替」「A/B 配對對話」「全題庫輪播」</p>
               </div>
-              <div class="console-tabs">
-                <button type="button" class="btn btn-sm btn-cyan" id="consoleTabAltBtn">📖 單字＋例句交替迴圈</button>
-                <button type="button" class="btn btn-sm btn-outline" id="consoleTabDialogBtn">🎭 20句 A/B 對話深度解析</button>
-              </div>
-            </div>
-
-            <!-- High-Naturalness Voice Engine & Independent EN/ZH Rate Bar (v006) -->
-            <div class="voice-quality-bar" id="voiceQualityBar">
-              <div class="voice-picker-item">
-                <label for="consoleEnVoiceSelect">🎙️ 英文發音人選擇</label>
-                <div class="voice-select-row">
-                  <select id="consoleEnVoiceSelect" class="select-input select-sm"></select>
-                  <button type="button" class="btn btn-outline btn-sm" id="testEnVoiceBtn" title="試聽目前英文發音人">🔊 試聽</button>
-                </div>
-              </div>
-              <div class="voice-picker-item">
-                <label for="consoleZhVoiceSelect">🎙️ 中文發音人選擇</label>
-                <div class="voice-select-row">
-                  <select id="consoleZhVoiceSelect" class="select-input select-sm"></select>
-                  <button type="button" class="btn btn-outline btn-sm" id="testZhVoiceBtn" title="試聽目前中文發音人">🔊 試聽</button>
-                </div>
-              </div>
-              <div class="voice-rate-item">
-                <label for="enRateRange">英文語速：<strong id="enRateValue">0.95x</strong></label>
-                <input type="range" id="enRateRange" min="0.7" max="1.3" step="0.05" value="0.95" />
-              </div>
-              <div class="voice-rate-item">
-                <label for="zhRateRange">中文語速：<strong id="zhRateValue">1.10x</strong></label>
-                <input type="range" id="zhRateRange" min="0.8" max="1.5" step="0.05" value="1.10" />
+              <div class="console-tabs" role="tablist" aria-label="耳機播放模式">
+                <button type="button" class="btn btn-sm btn-cyan" id="consoleTabAltBtn">📖 單字＋例句交替</button>
+                <button type="button" class="btn btn-sm btn-outline" id="consoleTabDialogBtn">🎭 20句 A/B 配對</button>
+                <button type="button" class="btn btn-sm btn-outline" id="consoleTabCarouselBtn">♾️ 全題庫混排</button>
               </div>
             </div>
 
@@ -269,79 +259,83 @@
                 <span class="badge badge-amber" id="altStageText">準備就緒</span>
               </div>
 
-              <div class="alt-repeat-grid">
-                <div class="config-box">
-                  <label for="altWordRepeat">1. 英文單字念幾次</label>
-                  <select id="altWordRepeat" class="select-input">
-                    <option value="0">0 次（跳過）</option>
-                    <option value="1">1 次</option>
-                    <option value="2" selected>2 次（預設）</option>
-                    <option value="3">3 次</option>
-                  </select>
-                </div>
-                <div class="config-box">
-                  <label for="altMeaningRepeat">2. 單字中文念幾次</label>
-                  <select id="altMeaningRepeat" class="select-input">
-                    <option value="0">0 次（跳過）</option>
-                    <option value="1" selected>1 次（預設）</option>
-                    <option value="2">2 次</option>
-                    <option value="3">3 次</option>
-                  </select>
-                </div>
-                <div class="config-box">
-                  <label for="altExampleRepeat">3. 英文例句念幾次</label>
-                  <select id="altExampleRepeat" class="select-input">
-                    <option value="0">0 次（跳過）</option>
-                    <option value="1">1 次</option>
-                    <option value="2" selected>2 次（預設）</option>
-                    <option value="3">3 次</option>
-                  </select>
-                </div>
-                <div class="config-box">
-                  <label for="altExampleZhRepeat">4. 例句中文念幾次</label>
-                  <select id="altExampleZhRepeat" class="select-input">
-                    <option value="0">0 次（跳過）</option>
-                    <option value="1" selected>1 次（預設）</option>
-                    <option value="2">2 次</option>
-                    <option value="3">3 次</option>
-                  </select>
-                </div>
+              <div class="console-primary-transport">
+                <button type="button" class="btn btn-outline btn-sm" id="altPrevBtn">⏮ 上一題</button>
+                <button type="button" class="btn btn-green btn-lg" id="altPlayPauseBtn">▶ 開始交替迴圈</button>
+                <button type="button" class="btn btn-danger btn-sm" id="altStopBtn">⏹ 停止</button>
+                <button type="button" class="btn btn-outline btn-sm" id="altNextBtn">下一題 ⏭</button>
               </div>
 
-              <div class="alt-settings-row alt-settings-two">
-                <div class="config-box">
-                  <label for="altScopeSelect">輪播範圍</label>
-                  <select id="altScopeSelect" class="select-input">
-                    <option value="all" selected>目前情境全部單字</option>
-                    <option value="10">前 10 題</option>
-                    <option value="20">前 20 題</option>
-                    <option value="30">前 30 題</option>
-                    <option value="favorites">★ 自訂練習清單</option>
-                  </select>
-                </div>
-                <div class="config-box">
-                  <label for="altPauseSelect">段間呼吸停頓</label>
-                  <select id="altPauseSelect" class="select-input">
-                    <option value="500">0.5 秒</option>
-                    <option value="1000" selected>1.0 秒</option>
-                    <option value="1500">1.5 秒</option>
-                    <option value="2000">2.0 秒</option>
-                  </select>
-                </div>
-              </div>
+              <details class="console-details-box" id="altSettingsDetails">
+                <summary>⚙️ 單字／例句念幾次、範圍與停頓設定（預設：英2次・中1次・全部循環）</summary>
+                <div class="console-details-body">
+                  <div class="alt-repeat-grid">
+                    <div class="config-box">
+                      <label for="altWordRepeat">1. 英文單字念幾次</label>
+                      <select id="altWordRepeat" class="select-input">
+                        <option value="0">0 次（跳過）</option>
+                        <option value="1">1 次</option>
+                        <option value="2" selected>2 次（預設）</option>
+                        <option value="3">3 次</option>
+                      </select>
+                    </div>
+                    <div class="config-box">
+                      <label for="altMeaningRepeat">2. 單字中文念幾次</label>
+                      <select id="altMeaningRepeat" class="select-input">
+                        <option value="0">0 次（跳過）</option>
+                        <option value="1" selected>1 次（預設）</option>
+                        <option value="2">2 次</option>
+                        <option value="3">3 次</option>
+                      </select>
+                    </div>
+                    <div class="config-box">
+                      <label for="altExampleRepeat">3. 英文例句念幾次</label>
+                      <select id="altExampleRepeat" class="select-input">
+                        <option value="0">0 次（跳過）</option>
+                        <option value="1">1 次</option>
+                        <option value="2" selected>2 次（預設）</option>
+                        <option value="3">3 次</option>
+                      </select>
+                    </div>
+                    <div class="config-box">
+                      <label for="altExampleZhRepeat">4. 例句中文念幾次</label>
+                      <select id="altExampleZhRepeat" class="select-input">
+                        <option value="0">0 次（跳過）</option>
+                        <option value="1" selected>1 次（預設）</option>
+                        <option value="2">2 次</option>
+                        <option value="3">3 次</option>
+                      </select>
+                    </div>
+                  </div>
 
-              <div class="console-footer-bar">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="altLoopAllCheck" checked />
-                  <span>播到最後一題自動回到第 1 題全部循環</span>
-                </label>
-                <div class="console-transport">
-                  <button type="button" class="btn btn-outline btn-sm" id="altPrevBtn">⏮ 上一題</button>
-                  <button type="button" class="btn btn-green" id="altPlayPauseBtn">▶ 開始交替迴圈</button>
-                  <button type="button" class="btn btn-danger btn-sm" id="altStopBtn">⏹ 停止</button>
-                  <button type="button" class="btn btn-outline btn-sm" id="altNextBtn">下一題 ⏭</button>
+                  <div class="alt-settings-row alt-settings-two">
+                    <div class="config-box">
+                      <label for="altScopeSelect">輪播範圍</label>
+                      <select id="altScopeSelect" class="select-input">
+                        <option value="all" selected>目前情境全部單字</option>
+                        <option value="10">前 10 題</option>
+                        <option value="20">前 20 題</option>
+                        <option value="30">前 30 題</option>
+                        <option value="favorites">★ 自訂練習清單</option>
+                      </select>
+                    </div>
+                    <div class="config-box">
+                      <label for="altPauseSelect">段間呼吸停頓</label>
+                      <select id="altPauseSelect" class="select-input">
+                        <option value="500">0.5 秒</option>
+                        <option value="1000" selected>1.0 秒</option>
+                        <option value="1500">1.5 秒</option>
+                        <option value="2000">2.0 秒</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="altLoopAllCheck" checked />
+                    <span>播到最後一題自動回到第 1 題全部循環</span>
+                  </label>
                 </div>
-              </div>
+              </details>
             </div>
 
             <!-- Sub-Pane B: 20-Line A/B Scenario Dialog & Paired Q&A Playback -->
@@ -353,156 +347,172 @@
                 <span class="badge badge-cyan" id="dialogStatusBadge">尚未生成對話</span>
               </div>
 
-              <div class="alt-settings-row alt-settings-two">
-                <div class="config-box">
-                  <label for="dialogPlayModeSelect">A/B 配對耳機播報模式</label>
-                  <select id="dialogPlayModeSelect" class="select-input">
-                    <option value="paired" selected>一問一答配對（A問B答英文兩次 ➔ 中文翻譯 ➔ 極簡重點）</option>
-                    <option value="fast">快速連貫模式（A問B答英文一次 ➔ 中文翻譯）</option>
-                    <option value="en">純英文沉浸模式（A問B答英文兩次）</option>
-                  </select>
-                </div>
-                <div class="config-box">
-                  <label for="dialogPauseSelect">回合間呼吸停頓</label>
-                  <select id="dialogPauseSelect" class="select-input">
-                    <option value="500">0.5 秒</option>
-                    <option value="1000" selected>1.0 秒</option>
-                    <option value="1500">1.5 秒</option>
-                    <option value="2000">2.0 秒</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="console-footer-bar">
-                <div class="dialog-checks-group">
-                  <label class="checkbox-label">
-                    <input type="checkbox" id="dialogShortTipCheck" checked />
-                    <span>💡 朗讀極簡解析（25–35字精煉重點）</span>
-                  </label>
-                  <label class="checkbox-label">
-                    <input type="checkbox" id="dialogLoopCheck" checked />
-                    <span>🔁 全部 10 組播完自動回到第 1 句循環</span>
-                  </label>
-                </div>
-                <div class="console-transport">
-                  <button type="button" class="btn btn-outline btn-sm" id="dialogPrevBtn">⏮ 上一組</button>
-                  <button type="button" class="btn btn-green" id="dialogPlayPauseBtn">▶ 開始 A/B 配對播報</button>
-                  <button type="button" class="btn btn-danger btn-sm" id="dialogStopBtn">⏹ 停止</button>
-                  <button type="button" class="btn btn-outline btn-sm" id="dialogNextBtn">下一組 ⏭</button>
-                </div>
-              </div>
-
               <div class="console-status-banner" id="dialogNowBanner">
                 <span class="badge badge-amber" id="dialogProgressBadge">0 / 0 組</span>
                 <span class="console-now-text" id="dialogNowText">點擊上方按鈕生成 20 句 A/B 情境對話，或直接載入雲端已有對話</span>
                 <span class="badge badge-cyan" id="dialogPhaseBadge">待命中</span>
               </div>
 
+              <div class="console-primary-transport">
+                <button type="button" class="btn btn-outline btn-sm" id="dialogPrevBtn">⏮ 上一組</button>
+                <button type="button" class="btn btn-green btn-lg" id="dialogPlayPauseBtn">▶ 開始 A/B 配對播報</button>
+                <button type="button" class="btn btn-danger btn-sm" id="dialogStopBtn">⏹ 停止</button>
+                <button type="button" class="btn btn-outline btn-sm" id="dialogNextBtn">下一組 ⏭</button>
+              </div>
+
+              <details class="console-details-box" id="dialogSettingsDetails">
+                <summary>⚙️ A/B 配對模式、回合停頓與極簡解析開關（預設：配對雙語＋極簡重點）</summary>
+                <div class="console-details-body">
+                  <div class="alt-settings-row alt-settings-two">
+                    <div class="config-box">
+                      <label for="dialogPlayModeSelect">A/B 配對耳機播報模式</label>
+                      <select id="dialogPlayModeSelect" class="select-input">
+                        <option value="paired" selected>一問一答配對（A問B答英文兩次 ➔ 中文翻譯 ➔ 極簡重點）</option>
+                        <option value="fast">快速連貫模式（A問B答英文一次 ➔ 中文翻譯）</option>
+                        <option value="en">純英文沉浸模式（A問B答英文兩次）</option>
+                      </select>
+                    </div>
+                    <div class="config-box">
+                      <label for="dialogPauseSelect">回合間呼吸停頓</label>
+                      <select id="dialogPauseSelect" class="select-input">
+                        <option value="500">0.5 秒</option>
+                        <option value="1000" selected>1.0 秒</option>
+                        <option value="1500">1.5 秒</option>
+                        <option value="2000">2.0 秒</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="dialog-checks-group">
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="dialogShortTipCheck" checked />
+                      <span>💡 朗讀極簡解析（25–35字精煉重點）</span>
+                    </label>
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="dialogLoopCheck" checked />
+                      <span>🔁 全部 10 組播完自動回到第 1 句循環</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
               <div class="dialog-lines-list" id="dialogLinesList"></div>
             </div>
-          </div>
 
-          <!-- Quick Jump List -->
-          <div class="card-grid-section">
-            <h3>目前字卡清單一覽（點擊快速切換）</h3>
-            <div class="card-quick-grid" id="cardQuickGrid"></div>
-          </div>
-        </div>
-      </section>
+            <!-- Sub-Pane C: All-Scenario / Favorites Carousel Player -->
+            <div id="consolePaneCarousel" class="console-pane" hidden>
+              <div class="player-stage" id="playerStage">
+                <div class="player-progress-row">
+                  <span class="badge badge-green" id="playerStatusBadge">待機中</span>
+                  <span class="badge badge-cyan" id="playerTrackCounter">第 0 / 0 題</span>
+                  <span class="badge badge-amber" id="playerTrackScenario">尚未開始</span>
+                </div>
 
-      <!-- PANEL 3: Headphone Auto-Carousel Audio Player -->
-      <section class="tab-panel" id="panel-player" role="tabpanel" aria-labelledby="tabBtnPlayer" hidden>
-        <div class="panel-card">
-          <div class="panel-toolbar">
-            <div>
-              <h2>耳機無間斷自動輪播聽力播放器</h2>
-              <p class="panel-desc">
-                朗讀節奏：<strong>英文單字 ➔ 停頓 ➔ 英文複誦 ➔ 中文意思 ➔ 英文例句 ➔ 例句翻譯 ➔ 下一題</strong>
-              </p>
-            </div>
-            <span class="badge badge-green" id="playerStatusBadge">待機中</span>
-          </div>
+                <div class="player-now-word" id="playerNowWord">準備開始全題庫耳機輪播</div>
+                <div class="player-now-meaning" id="playerNowMeaning">節奏：英文單字 ➔ 停頓 ➔ 英文複誦 ➔ 中文意思 ➔ 英文例句 ➔ 例句翻譯</div>
+                <div class="player-now-example" id="playerNowExample"></div>
 
-          <!-- Player Settings Grid -->
-          <div class="player-config-grid">
-            <div class="config-box">
-              <label for="playerSourceSelect">題庫來源</label>
-              <select id="playerSourceSelect" class="select-input">
-                <option value="current">目前選擇的情境</option>
-                <option value="favorites">★ 自訂練習清單</option>
-                <option value="all">全部情境大混排</option>
-              </select>
-            </div>
+                <!-- 6-Step Audio Sequence Pipeline -->
+                <div class="pipeline-steps" id="pipelineSteps" aria-label="目前朗讀步驟">
+                  <div class="pipeline-step" data-step="0">1. 英文單字</div>
+                  <div class="pipeline-step" data-step="1">2. 停頓</div>
+                  <div class="pipeline-step" data-step="2">3. 英文複誦</div>
+                  <div class="pipeline-step" data-step="3">4. 中文意思</div>
+                  <div class="pipeline-step" data-step="4">5. 英文例句</div>
+                  <div class="pipeline-step" data-step="5">6. 例句翻譯</div>
+                </div>
 
-            <div class="config-box">
-              <label>播放題數</label>
-              <div class="preset-btn-group" id="questionCountGroup">
-                <button type="button" class="btn btn-sm btn-cyan" data-count="10">10 題</button>
-                <button type="button" class="btn btn-sm btn-outline" data-count="30">30 題</button>
-                <button type="button" class="btn btn-sm btn-outline" data-count="50">50 題</button>
-                <button type="button" class="btn btn-sm btn-outline" data-count="all">全部</button>
+                <div class="console-primary-transport">
+                  <button type="button" class="btn btn-outline btn-sm" id="playerPrevBtn">⏮ 上一題</button>
+                  <button type="button" class="btn btn-green btn-lg" id="playerPlayPauseBtn">▶ 開始耳機輪播</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="playerStopBtn">⏹ 停止</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="playerNextBtn">下一題 ⏭</button>
+                </div>
+              </div>
+
+              <details class="console-details-box" id="carouselSettingsDetails">
+                <summary>⚙️ 全題庫範圍、題數、隨機打亂與停頓設定</summary>
+                <div class="console-details-body">
+                  <div class="player-config-grid">
+                    <div class="config-box">
+                      <label for="playerSourceSelect">題庫來源</label>
+                      <select id="playerSourceSelect" class="select-input">
+                        <option value="current">目前選擇的情境</option>
+                        <option value="favorites">★ 自訂練習清單</option>
+                        <option value="all">全部情境大混排</option>
+                      </select>
+                    </div>
+                    <div class="config-box">
+                      <label>播放題數</label>
+                      <div class="preset-btn-group" id="questionCountGroup">
+                        <button type="button" class="btn btn-sm btn-cyan" data-count="10">10 題</button>
+                        <button type="button" class="btn btn-sm btn-outline" data-count="30">30 題</button>
+                        <button type="button" class="btn btn-sm btn-outline" data-count="50">50 題</button>
+                        <button type="button" class="btn btn-sm btn-outline" data-count="all">全部</button>
+                      </div>
+                    </div>
+                    <div class="config-box">
+                      <label for="speechRateRange">輪播基準語速：<strong id="speechRateValue">0.95x</strong></label>
+                      <input type="range" id="speechRateRange" min="0.6" max="1.4" step="0.05" value="0.95" />
+                    </div>
+                    <div class="config-box">
+                      <label for="pauseDurationSelect">單字後思考停頓</label>
+                      <select id="pauseDurationSelect" class="select-input">
+                        <option value="800">短停頓 (0.8 秒)</option>
+                        <option value="1500" selected>標準停頓 (1.5 秒)</option>
+                        <option value="2500">加長跟讀停頓 (2.5 秒)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="player-options-row">
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="playerShuffleCheck" />
+                      <span>隨機打亂播放順序</span>
+                    </label>
+                    <label class="checkbox-label">
+                      <input type="checkbox" id="playerLoopCheck" checked />
+                      <span>播完一輪後自動循環（耳機長途模式）</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <!-- Queue Preview -->
+              <div class="player-queue-section">
+                <h3>播放清單預覽（點擊可指定從該題開始）</h3>
+                <div class="player-queue-list" id="playerQueueList"></div>
               </div>
             </div>
 
-            <div class="config-box">
-              <label for="speechRateRange">朗讀語速：<strong id="speechRateValue">0.95x</strong></label>
-              <input type="range" id="speechRateRange" min="0.6" max="1.4" step="0.05" value="0.95" />
-            </div>
-
-            <div class="config-box">
-              <label for="pauseDurationSelect">單字後思考停頓</label>
-              <select id="pauseDurationSelect" class="select-input">
-                <option value="800">短停頓 (0.8 秒)</option>
-                <option value="1500" selected>標準停頓 (1.5 秒)</option>
-                <option value="2500">加長跟讀停頓 (2.5 秒)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="player-options-row">
-            <label class="checkbox-label">
-              <input type="checkbox" id="playerShuffleCheck" />
-              <span>隨機打亂播放順序</span>
-            </label>
-            <label class="checkbox-label">
-              <input type="checkbox" id="playerLoopCheck" checked />
-              <span>播完一輪後自動循環（耳機長途模式）</span>
-            </label>
-          </div>
-
-          <!-- Now Playing Stage -->
-          <div class="player-stage" id="playerStage">
-            <div class="player-progress-row">
-              <span class="badge badge-cyan" id="playerTrackCounter">第 0 / 0 題</span>
-              <span class="badge badge-amber" id="playerTrackScenario">尚未開始</span>
-            </div>
-
-            <div class="player-now-word" id="playerNowWord">準備開始耳機聽力輪播</div>
-            <div class="player-now-meaning" id="playerNowMeaning">請點擊下方「開始耳機輪播」，系統將自動依序朗讀英中雙語內容</div>
-            <div class="player-now-example" id="playerNowExample"></div>
-
-            <!-- 6-Step Audio Sequence Pipeline -->
-            <div class="pipeline-steps" id="pipelineSteps" aria-label="目前朗讀步驟">
-              <div class="pipeline-step" data-step="0">1. 英文單字</div>
-              <div class="pipeline-step" data-step="1">2. 停頓</div>
-              <div class="pipeline-step" data-step="2">3. 英文複誦</div>
-              <div class="pipeline-step" data-step="3">4. 中文意思</div>
-              <div class="pipeline-step" data-step="4">5. 英文例句</div>
-              <div class="pipeline-step" data-step="5">6. 例句翻譯</div>
-            </div>
-
-            <div class="player-transport">
-              <button type="button" class="btn btn-outline" id="playerPrevBtn">⏮ 上一題</button>
-              <button type="button" class="btn btn-green btn-lg" id="playerPlayPauseBtn">▶ 開始耳機輪播</button>
-              <button type="button" class="btn btn-danger" id="playerStopBtn">⏹ 停止</button>
-              <button type="button" class="btn btn-outline" id="playerNextBtn">下一題 ⏭</button>
-            </div>
-          </div>
-
-          <!-- Queue Preview -->
-          <div class="player-queue-section">
-            <h3>播放清單預覽（點擊可指定從該題開始）</h3>
-            <div class="player-queue-list" id="playerQueueList"></div>
+            <!-- Shared Voice Engine & Dual EN/ZH Rate Collapsible Settings -->
+            <details class="console-details-box" id="voiceSettingsDetails">
+              <summary>🎙️ 語音引擎、自然度發音人與中／英獨立語速微調（全耳機模式共用）</summary>
+              <div class="console-details-body">
+                <div class="voice-quality-bar" id="voiceQualityBar">
+                  <div class="voice-picker-item">
+                    <label for="consoleEnVoiceSelect">🎙️ 英文發音人選擇</label>
+                    <div class="voice-select-row">
+                      <select id="consoleEnVoiceSelect" class="select-input select-sm"></select>
+                      <button type="button" class="btn btn-outline btn-sm" id="testEnVoiceBtn" title="試聽目前英文發音人">🔊 試聽</button>
+                    </div>
+                  </div>
+                  <div class="voice-picker-item">
+                    <label for="consoleZhVoiceSelect">🎙️ 中文發音人選擇</label>
+                    <div class="voice-select-row">
+                      <select id="consoleZhVoiceSelect" class="select-input select-sm"></select>
+                      <button type="button" class="btn btn-outline btn-sm" id="testZhVoiceBtn" title="試聽目前中文發音人">🔊 試聽</button>
+                    </div>
+                  </div>
+                  <div class="voice-rate-item">
+                    <label for="enRateRange">英文語速：<strong id="enRateValue">0.95x</strong></label>
+                    <input type="range" id="enRateRange" min="0.7" max="1.3" step="0.05" value="0.95" />
+                  </div>
+                  <div class="voice-rate-item">
+                    <label for="zhRateRange">中文語速：<strong id="zhRateValue">1.10x</strong></label>
+                    <input type="range" id="zhRateRange" min="0.8" max="1.5" step="0.05" value="1.10" />
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -732,7 +742,7 @@
     </div>
   </div>
 
-  <!-- MODAL 3: Multimodal Camera Scene Capture (Photo max 10 / Video max 1 min) -->
+  <!-- MODAL 3: Multimodal Camera Scene Capture (2-Step Story-First Flow v007) -->
   <div class="modal-backdrop camera-backdrop" id="cameraModal" hidden>
     <div class="modal-dialog camera-dialog" role="dialog" aria-modal="true" aria-labelledby="cameraModalTitle">
       <div class="modal-header camera-header">
@@ -746,72 +756,141 @@
         </div>
       </div>
 
-      <!-- Mode Switcher -->
-      <div class="camera-mode-bar">
-        <button type="button" class="btn btn-sm btn-cyan" id="camModePhotoBtn">📸 拍照模式（最多 10 張）</button>
-        <button type="button" class="btn btn-sm btn-outline" id="camModeVideoBtn">🎥 錄影模式（最長 1 分鐘）</button>
+      <!-- STEP 1: Capture & Immediate Thumb Shutter -->
+      <div id="cameraStepCapture" class="camera-step-pane">
+        <!-- Mode Switcher -->
+        <div class="camera-mode-bar">
+          <button type="button" class="btn btn-sm btn-cyan" id="camModePhotoBtn">📸 拍照模式（最多 10 張）</button>
+          <button type="button" class="btn btn-sm btn-outline" id="camModeVideoBtn">🎥 錄影模式（最長 1 分鐘）</button>
+        </div>
+
+        <!-- Physical Lens Switcher (enumerateDevices) -->
+        <div class="camera-lens-bar" id="cameraLensBar">
+          <span class="camera-lens-label">鏡頭選擇：</span>
+          <div class="camera-lens-buttons" id="cameraLensButtons">
+            <span class="help-text">偵測裝置鏡頭中...</span>
+          </div>
+          <span class="badge badge-green" id="cameraZoomBadge">廣角最佳化</span>
+        </div>
+
+        <!-- Video Preview Stage -->
+        <div class="camera-viewport-wrap">
+          <video id="cameraVideo" playsinline muted autoplay></video>
+
+          <!-- Center Alignment Crosshair -->
+          <div class="camera-crosshair" id="cameraCrosshair" aria-hidden="true"></div>
+
+          <!-- 1.2s Post-Capture Verification Overlay -->
+          <div class="camera-snap-overlay" id="cameraSnapOverlay" hidden>
+            <img id="cameraSnapImg" alt="剛拍下畫面確認" />
+            <span class="camera-snap-badge">📸 準星即成片・已確認擷取</span>
+          </div>
+
+          <div class="camera-hud-top">
+            <span class="camera-rec-badge" id="cameraRecBadge" hidden>● REC 抽幀中</span>
+            <span class="camera-timer" id="cameraTimer" hidden>00:00 / 01:00</span>
+            <span class="camera-counter" id="cameraCounter">0 / 10 張</span>
+          </div>
+
+          <div class="camera-progress-track">
+            <div class="camera-progress-fill" id="cameraProgressFill"></div>
+          </div>
+
+          <div class="camera-error-box" id="cameraErrorBox" hidden>
+            <p id="cameraErrorMsg">無法啟動相機，請確認瀏覽器已授予相機權限。</p>
+            <button type="button" class="btn btn-cyan btn-sm" id="cameraRetryBtn">🔄 重新啟動相機</button>
+          </div>
+
+          <div class="camera-loading-overlay" id="cameraLoadingOverlay" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <div class="camera-loading-text" id="cameraLoadingText">AI 正在分析拍攝場景故事與學習需求...</div>
+          </div>
+        </div>
+
+        <!-- Thumb-Friendly Shutter Row Directly Under Preview -->
+        <div class="camera-shutter-row">
+          <button type="button" class="btn btn-amber btn-lg camera-shutter-main" id="cameraCaptureBtn">📸 拍攝照片</button>
+          <button type="button" class="btn btn-green btn-lg" id="cameraAnalyzeStoryBtn" disabled>📖 分析情境故事與需求</button>
+          <button type="button" class="btn btn-cyan btn-sm" id="cameraAnalyzeBtn" disabled>⚡ 直接生成字卡</button>
+        </div>
+
+        <!-- Compressed Thumbnail Strip -->
+        <div class="camera-thumbs-section">
+          <div class="camera-thumbs-header">
+            <span>已擷取畫面（自動壓縮 ≤150KB/張）</span>
+            <button type="button" class="btn btn-outline btn-sm" id="cameraClearBtn" disabled>🧹 清空重拍</button>
+          </div>
+          <div class="camera-thumb-strip" id="cameraThumbStrip">
+            <div class="camera-thumb-empty">尚未拍攝畫面，請點擊上方快門或開始錄影抽幀</div>
+          </div>
+        </div>
+
+        <!-- Collapsible Pre-Capture Context Options -->
+        <details class="console-details-box" id="cameraPreOptionsDetails">
+          <summary>⚙️ 選填：預設焦點方向、數量（20組）與補充備註（可拍完故事步驟再調整）</summary>
+          <div class="console-details-body">
+            <div class="camera-meta-grid">
+              <div class="form-group">
+                <label for="cameraFocusTagSelect">學習焦點方向</label>
+                <select id="cameraFocusTagSelect" class="select-input">
+                  <option value="">自動綜合辨識</option>
+                  <option value="5歲兒童親子生活共學">5歲兒童親子生活共學</option>
+                  <option value="國小基礎課本與繪本單字">國小基礎課本與繪本單字</option>
+                  <option value="居家物品與動作短語">居家物品與動作短語</option>
+                  <option value="外出旅遊點餐實用句">外出旅遊點餐實用句</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cameraTargetCountSelect">生成單字與例句數量</label>
+                <select id="cameraTargetCountSelect" class="select-input">
+                  <option value="10">10 組單字＋例句</option>
+                  <option value="20" selected>20 組單字＋例句（預設）</option>
+                  <option value="30">30 組單字＋例句</option>
+                  <option value="50">50 組單字＋例句（最多）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cameraTitleInput">情境包名稱（選填）</label>
+                <input
+                  type="text"
+                  id="cameraTitleInput"
+                  class="text-input"
+                  placeholder="留空由 AI 自動命名"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="cameraNoteInput">口述／文字補充備註（選填）</label>
+              <input
+                type="text"
+                id="cameraNoteInput"
+                class="text-input"
+                placeholder="例如：這張是餐廳點餐櫃檯，想練問價格與跟小孩選飲料..."
+                autocomplete="off"
+              />
+            </div>
+          </div>
+        </details>
       </div>
 
-      <!-- Physical Lens Switcher (enumerateDevices) -->
-      <div class="camera-lens-bar" id="cameraLensBar">
-        <span class="camera-lens-label">鏡頭選擇：</span>
-        <div class="camera-lens-buttons" id="cameraLensButtons">
-          <span class="help-text">偵測裝置鏡頭中...</span>
-        </div>
-        <span class="badge badge-green" id="cameraZoomBadge">廣角最佳化</span>
-      </div>
-
-      <!-- Video Preview Stage -->
-      <div class="camera-viewport-wrap">
-        <video id="cameraVideo" playsinline muted autoplay></video>
-
-        <!-- Center Alignment Crosshair -->
-        <div class="camera-crosshair" id="cameraCrosshair" aria-hidden="true"></div>
-
-        <!-- 1.2s Post-Capture Verification Overlay -->
-        <div class="camera-snap-overlay" id="cameraSnapOverlay" hidden>
-          <img id="cameraSnapImg" alt="剛拍下畫面確認" />
-          <span class="camera-snap-badge">📸 準星即成片・已確認擷取</span>
+      <!-- STEP 2: Story Review, Voice/Text Refinement, Confirm & Generate -->
+      <div id="cameraStepStory" class="camera-step-pane" hidden>
+        <div class="story-step-top">
+          <button type="button" class="btn btn-outline btn-sm" id="storyBackToCamBtn">◀ 回去補拍／調整照片</button>
+          <span class="badge badge-cyan" id="storyShotCountBadge">已納入 0 張照片</span>
         </div>
 
-        <div class="camera-hud-top">
-          <span class="camera-rec-badge" id="cameraRecBadge" hidden>● REC 抽幀中</span>
-          <span class="camera-timer" id="cameraTimer" hidden>00:00 / 01:00</span>
-          <span class="camera-counter" id="cameraCounter">0 / 10 張</span>
-        </div>
+        <div class="story-detected-wrap" id="storyDetectedChips"></div>
 
-        <div class="camera-progress-track">
-          <div class="camera-progress-fill" id="cameraProgressFill"></div>
-        </div>
-
-        <div class="camera-error-box" id="cameraErrorBox" hidden>
-          <p id="cameraErrorMsg">無法啟動相機，請確認瀏覽器已授予相機權限。</p>
-          <button type="button" class="btn btn-cyan btn-sm" id="cameraRetryBtn">🔄 重新啟動相機</button>
-        </div>
-
-        <div class="camera-loading-overlay" id="cameraLoadingOverlay" hidden>
-          <div class="spinner" aria-hidden="true"></div>
-          <div class="camera-loading-text" id="cameraLoadingText">AI 正在分析拍攝場景並生成雙語字卡...</div>
-        </div>
-      </div>
-
-      <!-- Compressed Thumbnail Strip -->
-      <div class="camera-thumbs-section">
-        <div class="camera-thumbs-header">
-          <span>已擷取畫面（自動壓縮 ≤150KB/張）</span>
-          <button type="button" class="btn btn-outline btn-sm" id="cameraClearBtn" disabled>🧹 清空重拍</button>
-        </div>
-        <div class="camera-thumb-strip" id="cameraThumbStrip">
-          <div class="camera-thumb-empty">尚未拍攝畫面，請點擊下方快門或開始錄影抽幀</div>
-        </div>
-      </div>
-
-      <!-- Optional Context Note & Controls -->
-      <div class="camera-bottom-controls">
-        <div class="camera-meta-grid">
+        <div class="story-edit-grid">
           <div class="form-group">
-            <label for="cameraFocusTagSelect">學習焦點方向</label>
-            <select id="cameraFocusTagSelect" class="select-input">
+            <label for="storyTitleInput">建議情境名稱（可直接修改）</label>
+            <input type="text" id="storyTitleInput" class="text-input" placeholder="例如：親子速食店點餐時光" />
+          </div>
+          <div class="form-group">
+            <label for="storyFocusSelect">學習焦點方向</label>
+            <select id="storyFocusSelect" class="select-input">
               <option value="">自動綜合辨識</option>
               <option value="5歲兒童親子生活共學">5歲兒童親子生活共學</option>
               <option value="國小基礎課本與繪本單字">國小基礎課本與繪本單字</option>
@@ -819,74 +898,108 @@
               <option value="外出旅遊點餐實用句">外出旅遊點餐實用句</option>
             </select>
           </div>
+        </div>
+
+        <div class="form-group">
+          <label for="storySummaryInput">📖 AI 辨識情境故事與需求摘要（確認前可直接編輯）</label>
+          <textarea
+            id="storySummaryInput"
+            class="textarea-input"
+            rows="4"
+            placeholder="AI 會在此整理畫面中的人物、環境、互動需求與學習目標..."
+          ></textarea>
+        </div>
+
+        <div class="story-refine-box">
+          <label for="storyRefineInput">💬 補充或微調故事需求（例如：多加一些問價格與結帳的句子）</label>
+          <div class="story-refine-row">
+            <input
+              type="text"
+              id="storyRefineInput"
+              class="text-input"
+              placeholder="輸入想調整的細節，或點右方麥克風直接口述..."
+              autocomplete="off"
+            />
+            <button type="button" class="btn btn-outline btn-sm" id="storyRefineMicBtn" title="語音補充">🎤 口述</button>
+            <button type="button" class="btn btn-cyan btn-sm" id="storyRefineBtn">🔄 重新調整故事</button>
+          </div>
+        </div>
+
+        <div class="story-confirm-options">
           <div class="form-group">
-            <label for="cameraTargetCountSelect">生成單字與例句數量</label>
-            <select id="cameraTargetCountSelect" class="select-input">
+            <label for="storyTargetCountSelect">生成單字與例句數量</label>
+            <select id="storyTargetCountSelect" class="select-input">
               <option value="10">10 組單字＋例句</option>
               <option value="20" selected>20 組單字＋例句（預設）</option>
               <option value="30">30 組單字＋例句</option>
               <option value="50">50 組單字＋例句（最多）</option>
             </select>
           </div>
-          <div class="form-group">
-            <label for="cameraTitleInput">情境包名稱（選填）</label>
-            <input
-              type="text"
-              id="cameraTitleInput"
-              class="text-input"
-              placeholder="留空由 AI 自動命名"
-              autocomplete="off"
-            />
-          </div>
+          <label class="checkbox-label">
+            <input type="checkbox" id="storyAlsoDialogCheck" />
+            <span>🎭 定案生成字卡後，同步生成 20 句 A/B 配對對話</span>
+          </label>
         </div>
-        <div class="form-group">
-          <label class="sr-only" for="cameraNoteInput">情境補充備註（選填）</label>
-          <input
-            type="text"
-            id="cameraNoteInput"
-            class="text-input"
-            placeholder="補充備註（選填，如：小朋友英文課本第3課、客廳物品、超市蔬果）"
-            autocomplete="off"
-          />
+
+        <div class="story-loading-box" id="storyLoadingBox" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <span id="storyLoadingText">AI 正在依據故事定案生成雙語字卡...</span>
         </div>
-        <div class="camera-action-buttons">
-          <button type="button" class="btn btn-amber btn-lg" id="cameraCaptureBtn">📸 拍攝照片</button>
-          <button type="button" class="btn btn-green btn-lg" id="cameraAnalyzeBtn" disabled>✨ 分析場景生成英文</button>
-        </div>
+
+        <button type="button" class="btn btn-green btn-lg story-confirm-btn" id="storyConfirmGenerateBtn">
+          ✅ 確認故事定案並生成雙語字卡
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 4: AI Scenario Co-Creation & Discussion (v004 scenarioDiscuss) -->
+  <!-- MODAL 4: Story Expansion & AI Co-Creation Workbench (v007) -->
   <div class="modal-backdrop" id="discussModal" hidden>
     <div class="modal-dialog discuss-dialog" role="dialog" aria-modal="true" aria-labelledby="discussModalTitle">
       <div class="modal-header">
         <div>
-          <h2 id="discussModalTitle">✨ AI 情境共創與微調顧問</h2>
-          <p class="panel-desc">像跟顧問討論一樣來回調整需求與難度，滿意後一鍵定案生成字卡並同步雲端</p>
+          <h2 id="discussModalTitle">📖 情境故事與 AI 擴充工作台</h2>
+          <p class="panel-desc">檢視目前情境故事脈絡，隨時補充新經歷追加不重複字卡，或與 AI 共創全新學習情境</p>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" id="closeDiscussModalBtn" aria-label="關閉共創視窗">✕</button>
+        <button type="button" class="btn btn-outline btn-sm" id="closeDiscussModalBtn" aria-label="關閉工作台">✕</button>
       </div>
 
       <div class="discuss-mode-row">
-        <button type="button" class="btn btn-sm btn-cyan" id="discussNewModeBtn">🆕 全新 AI 共創</button>
-        <button type="button" class="btn btn-sm btn-outline" id="discussEditModeBtn">✏️ 微調目前情境</button>
-        <span class="badge badge-amber" id="discussTargetBadge">全新情境討論中</span>
+        <button type="button" class="btn btn-sm btn-cyan" id="discussEditModeBtn">📖 補充目前情境故事</button>
+        <button type="button" class="btn btn-sm btn-outline" id="discussNewModeBtn">✨ 全新 AI 共創</button>
+        <span class="badge badge-amber" id="discussTargetBadge">補充目前情境中</span>
+      </div>
+
+      <!-- Current Scenario Story Brief Card (shown when editing/expanding active scenario) -->
+      <div class="discuss-story-card" id="discussStoryCard">
+        <div class="discuss-story-head">
+          <strong>📜 目前情境故事摘要</strong>
+          <span class="badge badge-green" id="discussCardCountBadge">0 張字卡</span>
+        </div>
+        <p class="discuss-story-body" id="discussStoryBody">尚未記錄情境故事摘要，歡迎直接在下方補充你的實際經歷！</p>
+        <div class="discuss-story-additions" id="discussStoryAdditions"></div>
       </div>
 
       <div class="discuss-messages" id="discussMessages" aria-live="polite"></div>
 
       <form class="discuss-composer" id="discussForm">
-        <label class="sr-only" for="discussInput">輸入想討論的情境需求或修改條件</label>
+        <div class="discuss-input-head">
+          <label for="discussInput">✍️ 補充新敘述或輸入討論條件</label>
+          <button type="button" class="btn btn-outline btn-sm" id="discussVoiceBtn">🎤 語音補充</button>
+        </div>
         <textarea
           id="discussInput"
           class="textarea-input discuss-textarea"
           rows="2"
-          placeholder="例如：幫我設計 10 個去動物園看動物的親子對話單字，要適合 5 歲小朋友..."
+          placeholder="例如：今天帶小孩去超商還遇到排隊結帳與找零錢，想補充這段生活對話與單字..."
         ></textarea>
+        <div class="discuss-expand-actions" id="discussExpandActions">
+          <button type="button" class="btn btn-green" id="discussExpandCardsBtn">➕ 依新敘述追加新字卡</button>
+          <button type="button" class="btn btn-amber" id="discussRewriteDialogBtn">🎭 依最新故事重寫 20 句對話</button>
+        </div>
         <div class="discuss-actions-row">
-          <button type="submit" class="btn btn-cyan" id="discussSendBtn">💬 送出討論</button>
-          <button type="button" class="btn btn-green" id="discussFinalizeBtn">✨ 確認定案生成字卡</button>
+          <button type="submit" class="btn btn-cyan" id="discussSendBtn">💬 先跟 AI 討論</button>
+          <button type="button" class="btn btn-outline" id="discussFinalizeBtn">✨ 重新定案覆寫字卡</button>
         </div>
       </form>
     </div>
@@ -894,7 +1007,7 @@
 
   <!-- Fixed Bottom-Left Version Watermark -->
   <div class="version-watermark" id="versionWatermark" title="系統版本與最新發版時間">
-    第006版 2026/11/29 16:13
+    第007版 2026/11/29 16:51
   </div>
 
   <!-- Toast Notification Container -->
