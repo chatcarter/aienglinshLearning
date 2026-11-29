@@ -7,7 +7,7 @@
   "use strict";
 
   const APP_META = {
-    version: "第016B版",
+    version: "第017版",
     updatedAt: "2026/11/29 21:11"
   };
 
@@ -550,6 +550,21 @@
   function addOrUpdateScenario(rawScenario, options) {
     const normalized = window.ScenarioLibrary.normalizeScenario(rawScenario, state.scenarios.length);
     if (!normalized) return null;
+
+    if (
+      normalized.source !== "builtin" &&
+      window.ScenarioLibrary &&
+      typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+    ) {
+      normalized.items = window.ScenarioLibrary.sanitizeAndRankScenarioItems(normalized.items, {
+        title: normalized.title,
+        category: normalized.category,
+        subtitle: normalized.subtitle,
+        sortByRelevance: false,
+        prefix: normalized.id.slice(0, 8)
+      });
+      if (normalized.items.length === 0) return null;
+    }
 
     // Avoid overwriting built-in IDs when importing custom scenarios
     if (normalized.source !== "builtin") {
@@ -3621,9 +3636,19 @@
       })
     );
 
+    const cleanInputItems =
+      lib && typeof lib.sanitizeAndRankScenarioItems === "function"
+        ? lib.sanitizeAndRankScenarioItems(rawItems, {
+            title: scenario.title,
+            category: scenario.category,
+            sortByRelevance: false,
+            prefix: scenario.id.slice(0, 8)
+          })
+        : rawItems;
+
     let added = 0;
     let skipped = 0;
-    rawItems.forEach(function (raw, idx) {
+    cleanInputItems.forEach(function (raw, idx) {
       const candidate =
         lib && typeof lib.normalizeItem === "function"
           ? lib.normalizeItem(raw, scenario.items.length + idx, scenario.id.slice(0, 8))
@@ -6274,7 +6299,7 @@
     });
   }
 
-  function extractTopicVocabFromTranscript(sentences) {
+  function extractTopicVocabFromTranscript(sentences, titleText) {
     const cleanSentences = (sentences || [])
       .map(function (s) {
         return stripUrlsFromLine(s).replace(/\s+/g, " ").trim();
@@ -6391,6 +6416,17 @@
       }
     }
 
+    if (
+      window.ScenarioLibrary &&
+      typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+    ) {
+      return window.ScenarioLibrary.sanitizeAndRankScenarioItems(picked, {
+        title: titleText || "",
+        contextText: cleanSentences.join(" "),
+        sortByRelevance: true,
+        maxItems: 60
+      });
+    }
     return picked.slice(0, 60);
   }
 
@@ -6517,7 +6553,7 @@
       });
     } else if (freeEnglishSentences.length > 0) {
       // 情境 B：以英文為主的字幕 ➔ 精選 50～60 個核心實詞／短片語＋精簡 14 字內延伸短例句
-      const enVocabItems = extractTopicVocabFromTranscript(freeEnglishSentences);
+      const enVocabItems = extractTopicVocabFromTranscript(freeEnglishSentences, titleText);
       enVocabItems.forEach(function (vi) {
         items.push(vi);
       });
@@ -6528,6 +6564,17 @@
       });
     }
 
+    if (
+      window.ScenarioLibrary &&
+      typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+    ) {
+      return window.ScenarioLibrary.sanitizeAndRankScenarioItems(items, {
+        title: titleText,
+        contextText: rawText,
+        sortByRelevance: true,
+        maxItems: 60
+      });
+    }
     return items.slice(0, 60);
   }
 
@@ -6886,8 +6933,8 @@
 
     const cleanTranscript = cleanFetchedYoutubeCaptions(raw).slice(0, 8000);
     const prompt = [
-      "你是台灣母語英文老師。請先辨識這段 YouTube 影片標題與字幕的核心主題，再挑出與該主題高度相關、實用的英文生詞或短片語（目標產出 50～60 個；若為極短影片則擷取所有有效相關詞彙，排除網址、宣傳雜訊與冷門專有名詞）。",
-      "嚴格規定：word 欄位只能放『英文生詞或短片語』（1～4 個字），絕對不可放整段長句；exampleEn 欄位放『14 字以內、簡短好念的英文延伸例句』，生詞與例句必須嚴格分開。",
+      "你是台灣母語英文老師。請先辨識這段 YouTube 影片標題與字幕的核心主題，再挑出與該主題高度相關、實用的英文生詞或短片語（目標產出 50～60 個；若為極短影片則擷取所有有效相關詞彙，並將主題關聯度最高的詞彙排在最前面）。",
+      "嚴格淨化規則（務必遵守）：(1) word 不可含人名（如 John/Mary/David/Ken/Mike/Tom/Lisa/Amy/小明/阿Ken 等，保留 April/May/Summer/Grace 等一般生活詞義）；(2) word 不可含任何數字或英數混搭（如 00:12/1080p/5G/No.1）；(3) 不可含網址或網域（如 http/www/.com/.tw/.ai/youtu.be）；(4) word 不可含任何標點符號與特殊字元（僅保留純英文字母與空白）；(5) word 只能放 1～4 字英文生詞或短片語，exampleEn 放 14 字以內簡短延伸例句，生詞與例句嚴格分開。",
       "Return ONLY valid JSON: {\"topic\":\"影片主題\",\"items\":[{\"word\":\"...\",\"partOfSpeech\":\"phrase|noun|verb|adj\",\"meaningZh\":\"繁體中文意思\",\"exampleEn\":\"Short natural example sentence.\",\"exampleZh\":\"延伸例句繁體中文翻譯\"}]}",
       ytTitle ? "Video Title: " + ytTitle : "",
       "Transcript:",
@@ -6951,6 +6998,19 @@
         extracted = Array.isArray(res && res.items) ? res.items.slice(0, 60) : [];
       }
 
+      if (
+        extracted.length > 0 &&
+        window.ScenarioLibrary &&
+        typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+      ) {
+        extracted = window.ScenarioLibrary.sanitizeAndRankScenarioItems(extracted, {
+          title: ytTitle,
+          contextText: cleanTranscript,
+          sortByRelevance: true,
+          maxItems: 60
+        });
+      }
+
       if (extracted.length === 0) {
         throw new Error("未取得雲端 AI 萃取結果，改用離線主題生詞解析");
       }
@@ -6988,17 +7048,33 @@
     const category = $("ytCategoryInput").value.trim() || "YouTube 精選";
     const ytUrl = $("ytUrlInput").value.trim();
 
+    const cleanItems =
+      window.ScenarioLibrary &&
+      typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+        ? window.ScenarioLibrary.sanitizeAndRankScenarioItems(state.ytParsedItems, {
+            title: title,
+            category: category,
+            sortByRelevance: true,
+            maxItems: 60
+          })
+        : state.ytParsedItems;
+
+    if (cleanItems.length === 0) {
+      showToast("淨化過濾後無有效字卡，請檢查解析內容", "warn");
+      return;
+    }
+
     const created = addOrUpdateScenario({
       id: "yt_" + Date.now(),
       title: title,
-      subtitle: "匯入自 YouTube 教學解析（" + state.ytParsedItems.length + " 題）",
+      subtitle: "匯入自 YouTube 教學解析（" + cleanItems.length + " 題）",
       category: category,
       icon: "▶️",
       source: "youtube",
       sourceType: "youtube",
       youtubeUrl: ytUrl,
       createdAt: formatNow(),
-      items: state.ytParsedItems,
+      items: cleanItems,
       dialogues: []
     });
 
@@ -7040,7 +7116,7 @@
       showToast("請輸入自訂情境名稱", "warn");
       return;
     }
-    const items = parseTextToItems(rawLines);
+    const items = parseTextToItems(rawLines, { title: title });
     if (items.length === 0) {
       showToast("請輸入至少一組有效單字或句子", "warn");
       return;
@@ -7656,7 +7732,8 @@
     const countTarget = targetCount || 20;
     const promptText = [
       "Analyze these real-world photos/frames and create a practical English learning scenario pack for Traditional Chinese (Taiwan) learners.",
-      "Generate " + countTarget + " layered items (visual objects -> scene extensions -> practical daily phrases).",
+      "Generate " + countTarget + " layered items (visual objects -> scene extensions -> practical daily phrases) that are highly relevant to the scene title and theme, placing the most relevant items first.",
+      "Strict word sanitization rules: (1) NO personal names (e.g., John, Mary, David, Ken, Mike, Tom, Lisa, Amy; keep ordinary words like April/May/Summer/Grace); (2) NO digits or alphanumeric codes in word (e.g., 1080p, 5G, V70, 00:12); (3) NO URLs or domains; (4) NO punctuation or symbols in word (letters and spaces only).",
       note ? "User context note: " + note : "",
       "Return ONLY valid JSON:",
       '{ "title": "簡短中文情境名稱", "subtitle": "一句話情境說明", "category": "場景拍攝", "items": [{ "word": "...", "partOfSpeech": "noun/phrase/verb", "meaningZh": "繁體中文意思", "exampleEn": "natural English sentence", "exampleZh": "繁體中文翻譯" }] }'
@@ -7937,8 +8014,19 @@
         );
       }
 
-      const finalCards =
+      const rawFinalCards =
         analyzed && (Array.isArray(analyzed.cards) ? analyzed.cards : analyzed.items);
+      const finalCards =
+        Array.isArray(rawFinalCards) &&
+        window.ScenarioLibrary &&
+        typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+          ? window.ScenarioLibrary.sanitizeAndRankScenarioItems(rawFinalCards, {
+              title: finalTitle || (analyzed && analyzed.title) || "",
+              category: focusTag || "場景拍攝",
+              summary: [finalSummary, note].filter(Boolean).join(" "),
+              sortByRelevance: true
+            })
+          : rawFinalCards;
       if (!analyzed || !Array.isArray(finalCards) || finalCards.length === 0) {
         throw new Error("未能依據故事生成足夠字卡，請調整描述後重試");
       }
@@ -8049,8 +8137,19 @@
         );
       }
 
-      const finalCards =
+      const rawFinalCards =
         analyzed && (Array.isArray(analyzed.cards) ? analyzed.cards : analyzed.items);
+      const finalCards =
+        Array.isArray(rawFinalCards) &&
+        window.ScenarioLibrary &&
+        typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+          ? window.ScenarioLibrary.sanitizeAndRankScenarioItems(rawFinalCards, {
+              title: customTitle || (analyzed && analyzed.title) || "",
+              category: focusTag || "場景拍攝",
+              summary: note || "",
+              sortByRelevance: true
+            })
+          : rawFinalCards;
       if (!analyzed || !Array.isArray(finalCards) || finalCards.length === 0) {
         throw new Error("AI 未能辨識出足夠單字內容，請補拍更清晰的畫面或加上備註");
       }
@@ -8268,18 +8367,29 @@
         const prompt = [
           "Expand existing English scenario '" + active.title + "' with 10 NEW non-duplicate cards based on new narrative: " + narrative,
           "Avoid existing words: " + existingWords,
+          "Strict rules: NO personal names (e.g., John/Mary/David/Ken/Tom/Lisa/Amy), NO digits or alphanumeric codes, NO URLs/domains, NO punctuation/symbols in word (letters and spaces only), and prioritize high relevance to the scenario title/topic.",
           'Return JSON: {"reply":"...","cards":[{"word":"...","phonetic":"...","meaning":"...","example":"...","exampleZh":"...","note":"..."}]}'
         ].join("\n");
         const aiRes = await callGeminiJson(prompt);
         const existingSet = new Set((active.items || []).map(function (c) { return c.word.toLowerCase(); }));
-        const newNormCards = ((aiRes && aiRes.cards) || [])
-          .filter(function (c) {
-            return c && c.word && !existingSet.has(String(c.word).trim().toLowerCase());
-          })
-          .map(function (c, i) {
-            return window.ScenarioLibrary.normalizeItem(c, (active.items || []).length + i);
-          })
-          .filter(Boolean);
+        const rawNewCards = ((aiRes && aiRes.cards) || []).filter(function (c) {
+          return c && c.word && !existingSet.has(String(c.word).trim().toLowerCase());
+        });
+        const newNormCards =
+          window.ScenarioLibrary &&
+          typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+            ? window.ScenarioLibrary.sanitizeAndRankScenarioItems(rawNewCards, {
+                title: active.title,
+                summary: narrative,
+                sortByRelevance: true
+              }).filter(function (c) {
+                return !existingSet.has(String(c.word).toLowerCase());
+              })
+            : rawNewCards
+                .map(function (c, i) {
+                  return window.ScenarioLibrary.normalizeItem(c, (active.items || []).length + i);
+                })
+                .filter(Boolean);
         const updatedBrief = window.ScenarioLibrary.normalizeStoryBrief(
           Object.assign({}, active.storyBrief || { summary: active.title }, {
             additions: ((active.storyBrief && active.storyBrief.additions) || []).concat([
@@ -8390,6 +8500,7 @@
       } else if (state.settings.geminiApiKey.trim()) {
         const prompt = [
           "Co-create an English learning scenario for elementary/parent-child learners in Traditional Chinese.",
+          "Strict rules: NO personal names (e.g., John/Mary/David/Ken/Tom/Lisa/Amy), NO digits or alphanumeric codes, NO URLs/domains, NO punctuation/symbols in word (letters and spaces only), and prioritize vocabulary highly relevant to the scenario title and theme.",
           "Finalize=" + String(Boolean(finalize)),
           JSON.stringify(state.discuss.messages),
           'Return ONLY valid JSON: {"reply":"...","suggestedTitle":"...","cards":' +
@@ -8401,15 +8512,25 @@
         discussResult = await callGeminiJson(prompt);
         if (finalize && discussResult && Array.isArray(discussResult.cards) && discussResult.cards.length > 0) {
           const sid = (existingPayload && existingPayload.id) || "ai_" + Date.now();
+          const discussTitle =
+            discussResult.suggestedTitle || (existingPayload && existingPayload.title) || "💬 AI 共創學習情境";
+          const cleanDiscussCards =
+            window.ScenarioLibrary &&
+            typeof window.ScenarioLibrary.sanitizeAndRankScenarioItems === "function"
+              ? window.ScenarioLibrary.sanitizeAndRankScenarioItems(discussResult.cards, {
+                  title: discussTitle,
+                  sortByRelevance: true
+                })
+              : discussResult.cards;
           discussResult.scenario = {
             id: sid,
-            title: discussResult.suggestedTitle || (existingPayload && existingPayload.title) || "💬 AI 共創學習情境",
+            title: discussTitle,
             source: (existingPayload && existingPayload.source) || "ai_chat",
             createdAt: (existingPayload && existingPayload.createdAt) || formatNow(),
             chatHistory: state.discuss.messages.concat([
               { role: "ai", text: discussResult.reply || "已完成字卡定案！" }
             ]),
-            cards: discussResult.cards
+            cards: cleanDiscussCards
           };
         }
       } else {

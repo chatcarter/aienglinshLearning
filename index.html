@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第016B版";
+      var ver = params.get("ver") || "第017版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -973,21 +973,21 @@
       </section>
     </main>
 
-    <!-- App Footer (Version Watermark & Changelog v016B) -->
+    <!-- App Footer (Version Watermark & Changelog v017) -->
     <footer class="app-footer">
       <div class="footer-inner">
         <button
           type="button"
           class="version-watermark"
           id="versionWatermark"
-          title="第016B版 2026/11/30 00:48 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
-          aria-label="第016B版，點擊執行深層強制更新"
-        >第016B版</button>
+          title="第017版 2026/11/30 00:58 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第017版，點擊執行深層強制更新"
+        >第017版</button>
         <button
           type="button"
           class="btn btn-outline btn-sm changelog-trigger-btn"
           id="openChangelogBtn"
-          title="查看完整版本更新日誌（第001版～第016B版）"
+          title="查看完整版本更新日誌（第001版～第017版）"
           aria-label="開啟版本更新日誌"
         >📜 更新日誌</button>
       </div>
@@ -1454,18 +1454,29 @@
     </div>
   </div>
 
-  <!-- MODAL 6: Changelog Modal (v016B, z-index: 950) -->
+  <!-- MODAL 6: Changelog Modal (v017, z-index: 950) -->
   <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
     <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
       <div class="modal-header sticky-header changelog-modal-header">
         <div class="modal-header-title-group">
           <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
-          <span class="badge badge-cyan">第001版 ～ 第016B版</span>
+          <span class="badge badge-cyan">第001版 ～ 第017版</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
       </div>
       <div class="changelog-modal-body">
         <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第017版</span>
+                <span class="changelog-date">2026/11/30 00:58</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>全來源字卡淨化規則與標題／情境主題高關聯單字篩選</strong></div><ul class="changelog-items"><li>(1) 於 <code>scenarios.js</code> 建立統一字卡淨化與主題關聯排序引擎 <code>sanitizeAndRankScenarioItems()</code>，全面套用於「情境生成／AI 共創」、「相機拍照辨識」、「YouTube 離線與 AI 解析」、「自訂匯入」及「打包存入情境庫」前雙重把關：嚴格排除人名（<code>John</code>／<code>Mary</code>／<code>David</code>／<code>Ken</code>／<code>小明</code>／<code>阿Ken</code> 等，保留 <code>April</code>／<code>May</code>／<code>Summer</code>／<code>Grace</code> 等一般詞義）、排除含數字或英數混搭（如 <code>00:12</code>、<code>1080p</code>、<code>5G</code>、<code>V70</code>、<code>No.1</code>）、排除網址與網域（<code>http</code>、<code>www</code>、<code>.com</code>、<code>.tw</code>、<code>.ai</code>、<code>youtu.be</code>），並徹底清除標點與符號（如 <code>&gt;&lt;+=</code> 等），僅保留乾淨字母與空白；</li><li>(2) 依當下「情境名稱／影片標題／辨識主題」計算候選單字與主題的關聯分數，將高度貼題的核心單字／短片語排序在前，並同步更新 AI 提示詞規範；</li><li>(3) 維持全站彈性排版與手機窄螢幕按鈕最小高度 <code>38px</code> 零重疊、零水平溢出；頁尾版號膠囊與更新日誌同步更新為 <code>第017版</code>。</li></ul>
+            </div>
+          </div>
           <div class="changelog-card">
             <div class="changelog-card-head">
               <div class="changelog-badge-group">
@@ -1766,7 +1777,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第016B版";
+      var ver = params.get("ver") || "第017版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)

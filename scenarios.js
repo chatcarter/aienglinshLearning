@@ -1076,6 +1076,242 @@
     };
   });
 
+  // =========================================================================
+  // v017 全來源字卡淨化規則與標題／情境主題高關聯單字篩選引擎
+  // =========================================================================
+  const BLOCKED_PERSONAL_NAMES = new Set([
+    "john", "mary", "david", "ken", "mike", "michael", "tom", "lisa", "amy",
+    "peter", "paul", "james", "robert", "william", "richard", "joseph", "thomas",
+    "charles", "christopher", "daniel", "matthew", "anthony", "donald", "steven",
+    "andrew", "joshua", "kevin", "brian", "george", "edward", "ronald", "timothy",
+    "jason", "jeffrey", "ryan", "jacob", "gary", "nicholas", "eric", "stephen",
+    "jonathan", "larry", "justin", "scott", "brandon", "benjamin", "samuel",
+    "gregory", "raymond", "alexander", "patrick", "jack", "dennis", "jerry",
+    "tyler", "aaron", "jose", "henry", "adam", "douglas", "nathan", "zachary",
+    "kyle", "walter", "harold", "carl", "arthur", "gerald", "roger", "keith",
+    "jeremy", "terry", "lawrence", "sean", "christian", "albert", "joe", "ethan",
+    "austin", "jesse", "willie", "billy", "bryan", "bruce", "jordan", "dylan",
+    "ralph", "roy", "alan", "wayne", "eugene", "juan", "gabriel", "louis",
+    "russell", "vincent", "philip", "logan", "bobby", "harry", "johnny",
+    "sarah", "jessica", "jennifer", "emily", "ashley", "samantha", "elizabeth",
+    "hannah", "alexis", "rachel", "lauren", "megan", "kayla", "brittany",
+    "danielle", "melissa", "stephanie", "nicole", "heather", "michelle",
+    "tiffany", "kimberly", "christina", "rebecca", "laura", "katherine",
+    "kathryn", "andrea", "kelly", "erin", "shannon", "sara", "victoria",
+    "natalie", "chloe", "olivia", "sophia", "emma", "ava", "mia", "isabella",
+    "charlotte", "amelia", "evelyn", "abigail", "ella", "scarlett", "madison",
+    "zoey", "nora", "riley", "aria", "ellie", "stella", "lucy", "anna",
+    "caroline", "claire", "alice", "julia", "sophie", "jenny", "cindy",
+    "sandy", "mandy", "candy", "wendy", "vicky", "becky", "peggy", "maggie",
+    "judy", "nancy", "betty", "helen", "sandra", "donna", "carol", "ruth",
+    "sharon", "shirley", "cynthia", "angela", "brenda", "pamela", "kathy",
+    "janet", "catherine", "frances", "ann", "diane", "julie", "martha",
+    "cheryl", "mildred", "gloria", "teresa", "doris", "jean", "barbara",
+    "patricia", "linda", "susan", "margaret", "dorothy", "karen",
+    "elon", "musk", "trump", "biden", "mrbeast", "pewdiepie",
+    "alex", "sam", "ben", "dan", "jim", "tim", "max", "leo", "lucas",
+    "liam", "noah", "oliver", "elijah", "aiden", "caleb", "owen", "luke",
+    "evan", "connor", "blake", "cole", "jake", "zack", "nick", "tony",
+    "steve", "chris", "matt", "dave", "jeff", "greg", "ted", "fred", "hank"
+  ]);
+
+  const SAFE_EVERYDAY_WORDS = new Set([
+    "april", "may", "summer", "grace", "joy", "hope", "faith", "mark", "bill",
+    "frank", "bob", "pat", "ray", "art", "gene", "rob", "sue", "will", "grant",
+    "dean", "ward", "lane", "park", "brook", "cliff", "glen", "dale", "reed",
+    "clay", "stone", "wood", "ford", "chase", "hunter", "cooper", "mason",
+    "taylor", "carter", "baker", "cook", "smith", "rose", "lily", "iris",
+    "daisy", "violet", "jasmine", "ivy", "hazel", "olive", "pearl", "ruby",
+    "jade", "amber", "crystal"
+  ]);
+
+  function containsUrlOrDomain(text) {
+    const s = String(text || "").trim();
+    if (!s) return false;
+    if (/https?:\/\//i.test(s) || /\bwww\./i.test(s) || /youtu\.be/i.test(s)) return true;
+    if (/\b[a-z0-9-]+\.(com|tw|ai|org|net|io|co|edu|gov|jp|uk|me|tv|app|dev|xyz|info|biz)(\.[a-z]{2,3})?(\/|\b)/i.test(s)) {
+      return true;
+    }
+    if (/(?:^|\s)[a-z0-9-]+\/[a-z0-9_-]{2,}/i.test(s)) return true;
+    return false;
+  }
+
+  function containsDigits(text) {
+    return /[0-9０-９]/.test(String(text || ""));
+  }
+
+  function isBlockedPersonalName(cleanedWord, item, rawWord) {
+    const raw = String(rawWord || "").trim();
+    const cleaned = String(cleanedWord || "").trim().toLowerCase();
+    const meaning = String((item && (item.meaningZh || item.zh || item.meaning)) || "").trim();
+
+    if (/^(小明|小華|小美|大明|小強|小王|老王|老李|老張|老高|館長|阿滴|蔡阿嘎|阿[A-Za-z\u4e00-\u9fff]{1,6})$/i.test(raw)) {
+      return true;
+    }
+    if (/(?:\(|（)?(?:人名|男子名|女子名|英文名|姓氏)(?:\)|）)?/.test(meaning) && cleaned.split(" ").length <= 2) {
+      return true;
+    }
+    if (!cleaned) return false;
+    if (SAFE_EVERYDAY_WORDS.has(cleaned)) return false;
+    if (BLOCKED_PERSONAL_NAMES.has(cleaned)) return true;
+
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      if (!SAFE_EVERYDAY_WORDS.has(tok) && BLOCKED_PERSONAL_NAMES.has(tok)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function sanitizeCardWord(rawWord) {
+    const raw = String(rawWord || "").trim();
+    if (!raw) return "";
+    if (containsUrlOrDomain(raw)) return "";
+    if (containsDigits(raw)) return "";
+    const cleaned = raw
+      .replace(/[^A-Za-z\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned || cleaned.length < 2) return "";
+    if (cleaned.split(" ").length > 6) return "";
+    return cleaned;
+  }
+
+  function sanitizeAndRankScenarioItems(rawItems, context) {
+    const list = Array.isArray(rawItems) ? rawItems : [];
+    const ctx = context || {};
+    const titleStr = String(ctx.title || ctx.topic || "").trim();
+    const contextStr = [titleStr, ctx.category, ctx.subtitle, ctx.summary, ctx.contextText]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    const titleLower = titleStr.toLowerCase();
+    const contextLower = contextStr.toLowerCase();
+
+    // Build topic weights from OFFLINE_TOPIC_META
+    const topicScores = {};
+    if (contextLower) {
+      Object.keys(OFFLINE_TOPIC_META).forEach(function (tKey) {
+        const triggers = String((OFFLINE_TOPIC_META[tKey] && OFFLINE_TOPIC_META[tKey].triggers) || "")
+          .split("|")
+          .filter(Boolean);
+        let score = 0;
+        triggers.forEach(function (kw) {
+          const kwL = kw.toLowerCase();
+          if (titleLower && titleLower.indexOf(kwL) >= 0) score += 10;
+          if (contextLower.indexOf(kwL) >= 0) score += 4;
+        });
+        topicScores[tKey] = score;
+      });
+    }
+
+    const lexiconMap = new Map();
+    OFFLINE_TOPIC_LEXICON.forEach(function (e) {
+      if (e && e.word) lexiconMap.set(e.word.toLowerCase(), e);
+    });
+
+    const titleEnTokens = new Set((titleLower.match(/[a-z]{3,}/g) || []));
+    const contextEnTokens = new Set((contextLower.match(/[a-z]{3,}/g) || []));
+    const dedupMap = new Map();
+
+    list.forEach(function (raw, idx) {
+      if (!raw || typeof raw !== "object") return;
+      const rawWord = String(raw.word || raw.en || "").trim();
+      if (!rawWord) return;
+      if (containsUrlOrDomain(rawWord) || containsDigits(rawWord)) return;
+
+      const cleanedWord = sanitizeCardWord(rawWord);
+      if (!cleanedWord) return;
+      if (isBlockedPersonalName(cleanedWord, raw, rawWord)) return;
+
+      const key = cleanedWord.toLowerCase();
+      const rawEx = String(raw.exampleEn || raw.example || "").trim();
+      const safeEx = containsUrlOrDomain(rawEx)
+        ? "Let us practice using \"" + cleanedWord + "\" in daily life."
+        : rawEx;
+
+      const candidate = Object.assign({}, raw, {
+        word: cleanedWord,
+        exampleEn: safeEx
+      });
+
+      // Keep the entry with richer Chinese meaning if duplicate
+      if (dedupMap.has(key)) {
+        const prev = dedupMap.get(key);
+        const prevMissing = !prev.item.meaningZh || prev.item.meaningZh.indexOf("待補") >= 0;
+        const currMissing = !candidate.meaningZh || candidate.meaningZh.indexOf("待補") >= 0;
+        if (prevMissing && !currMissing) {
+          dedupMap.set(key, { item: candidate, origIdx: prev.origIdx });
+        }
+      } else {
+        dedupMap.set(key, { item: candidate, origIdx: idx });
+      }
+    });
+
+    const scored = Array.from(dedupMap.values()).map(function (entry) {
+      const it = entry.item;
+      const wLower = it.word.toLowerCase();
+      const wTokens = wLower.split(/\s+/);
+      let score = 0;
+
+      if (titleLower) {
+        if (titleLower.indexOf(wLower) >= 0) score += 20;
+        wTokens.forEach(function (t) {
+          if (t.length >= 3 && titleEnTokens.has(t)) score += 10;
+        });
+      }
+      if (contextLower) {
+        if (contextLower.indexOf(wLower) >= 0) score += 12;
+        wTokens.forEach(function (t) {
+          if (t.length >= 3 && contextEnTokens.has(t)) score += 4;
+        });
+      }
+
+      const zhMeaning = String(it.meaningZh || it.zh || it.meaning || "").trim();
+      if (zhMeaning && zhMeaning.indexOf("待補") < 0) {
+        score += 4;
+        const zhChunks = zhMeaning.match(/[\u4e00-\u9fff]{2,4}/g) || [];
+        zhChunks.forEach(function (zc) {
+          if (titleLower && titleLower.indexOf(zc) >= 0) score += 12;
+          else if (contextLower && contextLower.indexOf(zc) >= 0) score += 6;
+        });
+      }
+
+      const lexHit = lexiconMap.get(wLower);
+      if (lexHit) {
+        score += 3 + (topicScores[lexHit.topic] || 0) * 0.8;
+      }
+
+      if (wTokens.length <= 3) score += 2;
+      const exWords = String(it.exampleEn || "").trim().split(/\s+/).filter(Boolean).length;
+      if (exWords >= 3 && exWords <= 14) score += 2;
+
+      return {
+        item: it,
+        score: score,
+        origIdx: entry.origIdx
+      };
+    });
+
+    if (ctx.sortByRelevance !== false) {
+      scored.sort(function (a, b) {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.origIdx - b.origIdx;
+      });
+    }
+
+    let result = scored.map(function (s, idx) {
+      return normalizeItem(s.item, idx, ctx.prefix || "item") || s.item;
+    }).filter(Boolean);
+
+    if (ctx.maxItems && ctx.maxItems > 0) {
+      result = result.slice(0, ctx.maxItems);
+    }
+    return result;
+  }
+
   global.ScenarioLibrary = {
     OFFLINE_TOPIC_META: OFFLINE_TOPIC_META,
     OFFLINE_TOPIC_LEXICON: OFFLINE_TOPIC_LEXICON,
@@ -1090,6 +1326,11 @@
     normalizeWeaknessKey: normalizeWeaknessKey,
     normalizeWeaknessItem: normalizeWeaknessItem,
     normalizeWeaknesses: normalizeWeaknesses,
-    toGasScenario: toGasScenario
+    toGasScenario: toGasScenario,
+    containsUrlOrDomain: containsUrlOrDomain,
+    containsDigits: containsDigits,
+    isBlockedPersonalName: isBlockedPersonalName,
+    sanitizeCardWord: sanitizeCardWord,
+    sanitizeAndRankScenarioItems: sanitizeAndRankScenarioItems
   };
 })(window);
