@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
 > **版號標記**：`第001版`  
-> **最後更新**：`2026/11/29 14:10`  
+> **最後更新**：`2026/11/29 14:14`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -123,4 +123,4 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
-| `#001（第001版）` | `2026/11/29 14:10` | `PENDING_COMMIT` | 新專案初始化：建立 `.gitignore`、雙檔同步開發規範（`GEMINI.md`、`PROJECT_ARCHITECTURE.md`）、高對比深色 RWD 主介面（`index.html`、`style.css`）、動態情境庫（`scenarios.js`）與語音對話／字卡／耳機輪播／YouTube 匯入核心引擎（`app.js`）。 |
+| `#001（第001版）` | `2026/11/29 14:14` | `6fdc2ae` | 新專案初始化：建立 `.gitignore`、雙檔同步開發規範（`GEMINI.md`、`PROJECT_ARCHITECTURE.md`）、高對比深色 RWD 主介面（`index.html`、`style.css`）、動態情境庫（`scenarios.js`）與語音對話／字卡／耳機輪播／YouTube 匯入核心引擎（`app.js`）。 |
