@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第015C版",
-    updatedAt: "2026/11/29 20:19"
+    version: "第016版",
+    updatedAt: "2026/11/29 20:43"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -1608,45 +1608,157 @@
   }
 
   // =========================================================================
-  // Scenario Selector UI
+  // Scenario Selector UI & Source Classification (v016)
   // =========================================================================
-  function renderScenarioBar() {
+  function getScenarioSourceType(sc) {
+    if (window.ScenarioLibrary && typeof window.ScenarioLibrary.resolveSourceType === "function") {
+      return window.ScenarioLibrary.resolveSourceType(sc);
+    }
+    if (!sc || typeof sc !== "object") return "ai";
+    if (sc.sourceType === "camera" || sc.sourceType === "youtube" || sc.sourceType === "ai") {
+      return sc.sourceType;
+    }
+    if (sc.source === "camera") return "camera";
+    if (sc.source === "youtube" || sc.youtubeUrl) return "youtube";
+    return "ai";
+  }
+
+  function getScenarioSourceIcon(sc) {
+    const st = getScenarioSourceType(sc);
+    if (st === "camera") return "📷";
+    if (st === "youtube") return "▶️";
+    return "🪄";
+  }
+
+  function getScenarioSourceLabel(sc) {
+    const st = getScenarioSourceType(sc);
+    if (st === "camera") return "拍照／場景拍攝";
+    if (st === "youtube") return "YouTube 匯入";
+    return "情境故事／AI 共創";
+  }
+
+  function openScenarioPickerModal() {
+    if ($("scenarioSearchInput")) {
+      $("scenarioSearchInput").value = "";
+    }
+    renderScenarioPickerList("");
+    openModal("scenarioPickerModal");
+    if ($("scenarioSearchInput")) {
+      setTimeout(function () {
+        $("scenarioSearchInput").focus();
+      }, 60);
+    }
+  }
+
+  function closeScenarioPickerModal() {
+    closeModal("scenarioPickerModal");
+  }
+
+  function renderScenarioPickerList(filterQuery) {
     const listEl = $("scenarioList");
-    const summaryEl = $("activeScenarioSummary");
-    const deleteBtn = $("deleteCustomScenarioBtn");
     if (!listEl) return;
 
     listEl.innerHTML = "";
     const active = getActiveScenario();
+    const q = String(filterQuery || "").trim().toLowerCase();
 
-    state.scenarios.forEach(function (scenario) {
-      const btn = createEl("button", "scenario-chip" + (active && scenario.id === active.id ? " is-active" : ""));
+    const filtered = state.scenarios.filter(function (sc) {
+      if (!q) return true;
+      const srcLabel = getScenarioSourceLabel(sc).toLowerCase();
+      const haystack = [sc.title, sc.subtitle, sc.category, srcLabel].join(" ").toLowerCase();
+      return haystack.indexOf(q) >= 0;
+    });
+
+    if (filtered.length === 0) {
+      listEl.appendChild(createEl("div", "scenario-picker-empty", "找不到符合「" + filterQuery + "」的學習情境"));
+      return;
+    }
+
+    filtered.forEach(function (scenario) {
+      const isActive = Boolean(active && scenario.id === active.id);
+      const btn = createEl("button", "scenario-picker-item" + (isActive ? " is-active" : ""));
       btn.type = "button";
       btn.setAttribute("role", "option");
-      btn.setAttribute("aria-selected", active && scenario.id === active.id ? "true" : "false");
+      btn.setAttribute("aria-selected", isActive ? "true" : "false");
 
-      const iconSpan = createEl("span", "", scenario.icon || "📘");
-      const titleSpan = createEl("span", "", scenario.title);
-      const countSpan = createEl("span", "scenario-chip-count", scenario.items.length + "題");
+      const left = createEl("div", "scenario-picker-item-left");
+      const srcIcon = getScenarioSourceIcon(scenario);
+      const iconBox = createEl("span", "scenario-picker-src-icon", srcIcon);
+      iconBox.title = getScenarioSourceLabel(scenario);
 
-      btn.appendChild(iconSpan);
-      btn.appendChild(titleSpan);
-      btn.appendChild(countSpan);
+      const texts = createEl("div", "scenario-picker-item-texts");
+      texts.appendChild(createEl("div", "scenario-picker-item-title", scenario.title));
+      texts.appendChild(
+        createEl(
+          "div",
+          "scenario-picker-item-sub",
+          getScenarioSourceLabel(scenario) + " · " + (scenario.category || "綜合練習")
+        )
+      );
+
+      left.appendChild(iconBox);
+      left.appendChild(texts);
+
+      const right = createEl("div", "scenario-picker-item-right");
+      right.appendChild(createEl("span", "badge badge-cyan", scenario.items.length + " 題"));
+      if (isActive) {
+        right.appendChild(createEl("span", "badge badge-green", "使用中"));
+      }
+
+      btn.appendChild(left);
+      btn.appendChild(right);
 
       btn.addEventListener("click", function () {
         selectScenario(scenario.id);
+        closeScenarioPickerModal();
       });
 
       listEl.appendChild(btn);
     });
+  }
+
+  function renderScenarioBar() {
+    const summaryEl = $("activeScenarioSummary");
+    const titleEl = $("activeScenarioTitle");
+    const metaEl = $("activeScenarioMeta");
+    const srcIconEl = $("activeScenarioSourceIcon");
+    const totalCountEl = $("scenarioTotalCount");
+    const deleteBtn = $("deleteCustomScenarioBtn");
+    const active = getActiveScenario();
+
+    if (totalCountEl) {
+      totalCountEl.textContent = String(state.scenarios.length);
+    }
 
     if (active) {
-      summaryEl.textContent = active.icon + " " + active.title + " — " + active.subtitle;
-      deleteBtn.hidden = active.source === "builtin";
+      const srcIcon = getScenarioSourceIcon(active);
+      const srcLabel = getScenarioSourceLabel(active);
+      if (summaryEl) {
+        summaryEl.textContent = srcIcon + " " + active.title + " — " + active.subtitle;
+      }
+      if (srcIconEl) {
+        srcIconEl.textContent = srcIcon;
+        srcIconEl.title = "來源：" + srcLabel;
+      }
+      if (titleEl) {
+        titleEl.textContent = active.title;
+      }
+      if (metaEl) {
+        metaEl.textContent = srcLabel + " · " + active.items.length + " 題 · " + (active.category || "日常英語");
+      }
+      if (deleteBtn) {
+        deleteBtn.hidden = active.source === "builtin";
+      }
     } else {
-      summaryEl.textContent = "尚無情境";
-      deleteBtn.hidden = true;
+      if (summaryEl) summaryEl.textContent = "尚無情境";
+      if (srcIconEl) srcIconEl.textContent = "🪄";
+      if (titleEl) titleEl.textContent = "尚無學習情境";
+      if (metaEl) metaEl.textContent = "0 題";
+      if (deleteBtn) deleteBtn.hidden = true;
     }
+
+    const filterVal = $("scenarioSearchInput") ? $("scenarioSearchInput").value : "";
+    renderScenarioPickerList(filterVal);
   }
 
   function selectScenario(scenarioId) {
@@ -5510,8 +5622,17 @@
     if (/^generated\s+by\b.*youtube-transcript\.ai/i.test(t)) return true;
     if (/^interactive\s+version\s*\(/i.test(t)) return true;
     if (/youtube-transcript\.ai/i.test(t) && /(?:generated\s+by|interactive\s+version|ask\s+the\s+video)/i.test(t)) return true;
-    if (/^https?:\/\/(?:www\.)?youtube-transcript\.ai\S*$/i.test(t)) return true;
+    if (/^https?:\/\/\S+$/i.test(t)) return true;
+    if (/^www\.\S+$/i.test(t)) return true;
     return false;
+  }
+
+  function stripUrlsFromLine(line) {
+    return String(line || "")
+      .replace(/https?:\/\/\S+/gi, " ")
+      .replace(/\bwww\.\S+/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function cleanFetchedYoutubeCaptions(rawText) {
@@ -5533,13 +5654,13 @@
       if (/^[-_=]{3,}$/.test(line)) continue;
       if (isPromotionalTranscriptLine(line)) continue;
 
-      // 過濾行首或行內 [0:05] / [00:05] / [01:02:03] / 00:05 時間戳記
-      line = line
-        .replace(/^\s*[\[(]?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?[\])]?\s*[-–—:]?\s*/g, "")
-        .replace(/\s*[\[(]\d{1,2}:\d{2}(?::\d{2})?[\])]\s*/g, " ")
-        .replace(/\[(?:Music|Applause|Laughter|音樂|掌聲|笑聲)\]/gi, "")
-        .replace(/\s+/g, " ")
-        .trim();
+      // 過濾行首或行內 [0:05] / [00:05] / [01:02:03] / 00:05 時間戳記及網址雜訊
+      line = stripUrlsFromLine(
+        line
+          .replace(/^\s*[\[(]?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?[\])]?\s*[-–—:]?\s*/g, "")
+          .replace(/\s*[\[(]\d{1,2}:\d{2}(?::\d{2})?[\])]\s*/g, " ")
+          .replace(/\[(?:Music|Applause|Laughter|音樂|掌聲|笑聲)\]/gi, "")
+      );
 
       if (!line || /^\d+$/.test(line) || isPromotionalTranscriptLine(line)) continue;
       cleanedLines.push(line);
@@ -5851,6 +5972,132 @@
     return /[\u4e00-\u9fff]/.test(str);
   }
 
+  const TRANSCRIPT_STOP_WORDS = new Set([
+    "about", "above", "after", "again", "against", "almost", "alone", "along", "already", "also",
+    "although", "always", "among", "another", "anyone", "anything", "anywhere", "around", "away",
+    "back", "because", "been", "before", "being", "below", "between", "both", "but", "came",
+    "cannot", "could", "couldn", "didn", "does", "doesn", "doing", "done", "down", "during",
+    "each", "either", "else", "enough", "even", "ever", "every", "everyone", "everything",
+    "few", "first", "for", "from", "further", "gave", "get", "gets", "getting", "give", "given",
+    "goes", "going", "gone", "good", "got", "great", "had", "has", "have", "having", "here",
+    "hers", "herself", "him", "himself", "his", "how", "however", "into", "isn", "its", "itself",
+    "just", "keep", "kind", "know", "known", "last", "least", "less", "let", "like", "likely",
+    "little", "look", "looking", "looks", "made", "make", "making", "many", "may", "maybe", "mean",
+    "might", "more", "most", "much", "must", "myself", "near", "need", "never", "new", "next",
+    "nice", "none", "nothing", "now", "often", "okay", "once", "one", "only", "onto", "other",
+    "others", "our", "ours", "ourselves", "out", "over", "own", "part", "people", "perhaps",
+    "please", "put", "quite", "rather", "really", "right", "said", "same", "say", "saying", "says",
+    "see", "seem", "seems", "seen", "several", "shall", "she", "should", "shouldn", "show", "since",
+    "some", "somebody", "someone", "something", "sometimes", "somewhere", "soon", "still", "such",
+    "sure", "take", "taken", "takes", "taking", "talk", "talking", "tell", "than", "thank",
+    "thanks", "that", "their", "theirs", "them", "themselves", "then", "there", "these", "they",
+    "thing", "things", "think", "thinking", "this", "those", "though", "thought", "through", "thus",
+    "time", "times", "today", "together", "told", "too", "took", "toward", "towards", "tried",
+    "try", "trying", "under", "until", "upon", "use", "used", "using", "very", "want", "wanted",
+    "wants", "was", "wasn", "way", "ways", "week", "well", "went", "were", "weren", "what",
+    "whatever", "when", "where", "whereas", "wherever", "whether", "which", "while", "who",
+    "whoever", "whom", "whose", "why", "will", "with", "within", "without", "won", "would",
+    "wouldn", "yeah", "year", "years", "yes", "yet", "you", "your", "yours", "yourself", "yourselves"
+  ]);
+
+  function extractTopicVocabFromTranscript(sentences) {
+    const cleanSentences = (sentences || [])
+      .map(function (s) {
+        return stripUrlsFromLine(s).replace(/\s+/g, " ").trim();
+      })
+      .filter(function (s) {
+        return s.length >= 6 && s.split(/\s+/).length >= 3 && !isPromotionalTranscriptLine(s);
+      });
+
+    if (cleanSentences.length === 0) return [];
+
+    const candidates = new Map();
+    const recordCandidate = function (term, pos, sentence, bonusScore) {
+      const key = term.toLowerCase();
+      if (candidates.has(key)) {
+        const entry = candidates.get(key);
+        entry.score += 1 + (bonusScore || 0);
+        if (sentence.length < entry.exampleEn.length && sentence.length >= 18) {
+          entry.exampleEn = sentence;
+        }
+      } else {
+        candidates.set(key, {
+          word: term,
+          partOfSpeech: pos,
+          score: 1 + (bonusScore || 0),
+          exampleEn: sentence
+        });
+      }
+    };
+
+    cleanSentences.forEach(function (sent) {
+      const tokens = sent.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || [];
+      const cleanedTokens = tokens.map(function (t) {
+        return t.replace(/'s$|n't$|'re$|'ve$|'ll$|'d$|'m$/i, "");
+      });
+
+      // Extract 2-word topic collocations (both non-stop-words, length >= 4)
+      for (let i = 0; i < cleanedTokens.length - 1; i += 1) {
+        const w1 = cleanedTokens[i];
+        const w2 = cleanedTokens[i + 1];
+        const l1 = w1.toLowerCase();
+        const l2 = w2.toLowerCase();
+        if (
+          l1.length >= 4 &&
+          l2.length >= 4 &&
+          !TRANSCRIPT_STOP_WORDS.has(l1) &&
+          !TRANSCRIPT_STOP_WORDS.has(l2) &&
+          l1 !== l2
+        ) {
+          recordCandidate(l1 + " " + l2, "phrase", sent, 0.7);
+        }
+      }
+
+      // Extract single core content words
+      cleanedTokens.forEach(function (tok) {
+        const lw = tok.toLowerCase();
+        if (lw.length < 4 || TRANSCRIPT_STOP_WORDS.has(lw)) return;
+        recordCandidate(lw, "word", sent, lw.length >= 6 ? 0.35 : 0.1);
+      });
+    });
+
+    const sorted = Array.from(candidates.values()).sort(function (a, b) {
+      return b.score - a.score;
+    });
+
+    const picked = [];
+    const usedSingleWords = new Set();
+    for (let i = 0; i < sorted.length && picked.length < 60; i += 1) {
+      const cand = sorted[i];
+      if (cand.partOfSpeech === "phrase") {
+        const parts = cand.word.split(" ");
+        if (usedSingleWords.has(parts[0]) && usedSingleWords.has(parts[1])) continue;
+        usedSingleWords.add(parts[0]);
+        usedSingleWords.add(parts[1]);
+      } else {
+        if (usedSingleWords.has(cand.word.toLowerCase())) continue;
+        usedSingleWords.add(cand.word.toLowerCase());
+      }
+
+      let ex = cand.exampleEn;
+      if (ex.length > 130) {
+        const cut = ex.slice(0, 127);
+        const sp = cut.lastIndexOf(" ");
+        ex = (sp > 60 ? cut.slice(0, sp) : cut) + "...";
+      }
+
+      picked.push({
+        word: cand.word,
+        meaningZh: "（待補中文）",
+        exampleEn: ex,
+        exampleZh: "（待補例句翻譯）",
+        partOfSpeech: cand.partOfSpeech
+      });
+    }
+
+    return picked;
+  }
+
   function parseTextToItems(rawText) {
     const lines = String(rawText || "")
       .replace(/\r\n/g, "\n")
@@ -5859,7 +6106,7 @@
         return line.trim();
       })
       .filter(function (line) {
-        // Skip empty lines, pure SRT sequence numbers, SRT timestamp spans, and promo footers
+        // Skip empty lines, pure SRT sequence numbers, SRT timestamp spans, URLs, and promo footers
         if (!line) return false;
         if (/^\d+$/.test(line)) return false;
         if (/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(line)) return false;
@@ -5867,12 +6114,16 @@
         return true;
       })
       .map(function (line) {
-        // Strip leading timestamps like [00:12] or 00:12 or 01:02:03
-        return line.replace(/^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*[-–]?\s*/, "").trim();
+        // Strip leading timestamps like [00:12] or 00:12 or 01:02:03 and inline URLs
+        return stripUrlsFromLine(
+          line.replace(/^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*[-–]?\s*/, "")
+        );
       })
       .filter(Boolean);
 
     const items = [];
+    const freeEnglishSentences = [];
+
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
 
@@ -5922,27 +6173,26 @@
         continue;
       }
 
-      // Case 4: Pure English transcript paragraph -> split by sentence
+      // Case 4: Pure English transcript paragraph -> collect sentences for topic vocabulary extraction
       const sentences = line
         .split(/(?<=[.!?])\s+/)
         .map(function (s) {
           return s.trim();
         })
         .filter(function (s) {
-          return s.length >= 3 && !hasChineseChars(s);
+          return s.length >= 4 && !hasChineseChars(s) && !isPromotionalTranscriptLine(s);
         });
 
-      if (sentences.length > 0) {
-        sentences.forEach(function (sent) {
-          items.push({
-            word: sent,
-            meaningZh: "（影片原句跟讀）",
-            exampleEn: sent,
-            exampleZh: "（可點擊編輯或搭配字幕學習）",
-            partOfSpeech: "sentence"
-          });
-        });
-      }
+      sentences.forEach(function (sent) {
+        freeEnglishSentences.push(sent);
+      });
+    }
+
+    if (freeEnglishSentences.length > 0) {
+      const vocabItems = extractTopicVocabFromTranscript(freeEnglishSentences);
+      vocabItems.forEach(function (vi) {
+        items.push(vi);
+      });
     }
 
     return items.slice(0, 60);
@@ -5953,7 +6203,7 @@
     if (!t) return true;
     if (!hasChineseChars(t)) return true;
     if (
-      /^[（(]?(?:影片原句跟讀|可點擊編輯或搭配字幕學習|影片重點句型|來自教學影片|請補上中文翻譯|英文原句|待補中文)[)）]?$/.test(
+      /^[（(]?(?:影片原句跟讀|可點擊編輯或搭配字幕學習|影片重點句型|來自教學影片|請補上中文翻譯|英文原句|待補中文|待補例句翻譯)[)）]?$/.test(
         t
       )
     ) {
@@ -6292,37 +6542,59 @@
     btn.disabled = true;
     btn.textContent = "⏳ AI 萃取中...";
 
+    const cleanTranscript = cleanFetchedYoutubeCaptions(raw).slice(0, 8000);
     const prompt = [
-      "Extract 8 to 20 practical English learning flashcards from this YouTube transcript.",
-      "Return ONLY valid JSON: {\"items\": [{\"word\":\"...\",\"partOfSpeech\":\"phrase|noun|verb\",\"meaningZh\":\"繁體中文意思\",\"exampleEn\":\"...\",\"exampleZh\":\"...\"}]}",
+      "你是台灣母語英文老師。請先辨識這段 YouTube 影片字幕的核心主題，再挑出與該主題最相關、實用的英文生詞或短片語（上限 60 個，排除網址、宣傳雜訊與冷門專有名詞）。",
+      "嚴格規定：word 欄位只能放『生詞或短片語』（1～4 個字），絕對不可放整段長句；exampleEn 欄位放『簡短好念的英文延伸例句』，生詞與例句必須嚴格分開。",
+      "Return ONLY valid JSON: {\"topic\":\"影片主題\",\"items\":[{\"word\":\"...\",\"partOfSpeech\":\"phrase|noun|verb|adj\",\"meaningZh\":\"繁體中文意思\",\"exampleEn\":\"Short natural example sentence.\",\"exampleZh\":\"延伸例句繁體中文翻譯\"}]}",
       "Transcript:",
-      raw.slice(0, 6000)
+      cleanTranscript
     ].join("\n");
 
     try {
       let extracted = [];
 
-      // 1. Try GAS Cloud AI Relay (v004 action: 'analyzeYoutube')
-      if (getGasUrl()) {
+      // 1. 優先透過 GAS geminiProxy 安全中繼以主題生詞＋短例句模式萃取（上限 60 個）
+      if (getGasUrl() && cleanTranscript) {
+        try {
+          const proxyRes = await gasPost(
+            {
+              action: "geminiProxy",
+              prompt: prompt,
+              expectJson: true
+            },
+            50000
+          );
+          const proxyJson = (proxyRes && proxyRes.json) || extractJsonFromRelay(proxyRes);
+          if (proxyJson && Array.isArray(proxyJson.items) && proxyJson.items.length > 0) {
+            extracted = proxyJson.items.slice(0, 60);
+          }
+        } catch (_) {
+          // Fallback to analyzeYoutube or local key
+        }
+      }
+
+      // 2. Fallback to GAS Cloud AI Relay (v004 action: 'analyzeYoutube')
+      if (extracted.length === 0 && getGasUrl()) {
         try {
           const gasRes = await gasPost({
             action: "analyzeYoutube",
             url: ytUrl,
-            transcript: raw.slice(0, 6000),
+            transcript: cleanTranscript.slice(0, 6000),
             sceneTitle: ytTitle
           });
           if (gasRes && gasRes.scenario) {
             state.ytCloudScenario = gasRes.scenario;
             const scCards = gasRes.scenario.cards || gasRes.scenario.items || [];
             if (Array.isArray(scCards) && scCards.length > 0) {
-              extracted = scCards.map(function (c, idx) {
+              extracted = scCards.slice(0, 60).map(function (c, idx) {
                 return window.ScenarioLibrary.normalizeItem(c, idx, "yt");
               }).filter(Boolean);
             }
           } else {
             const relayData = extractJsonFromRelay(gasRes);
             if (relayData && Array.isArray(relayData.items)) {
-              extracted = relayData.items;
+              extracted = relayData.items.slice(0, 60);
             }
           }
         } catch (_) {
@@ -6330,17 +6602,17 @@
         }
       }
 
-      // 2. Fallback to optional local Gemini API key
-      if (extracted.length === 0 && state.settings.geminiApiKey.trim() && raw) {
+      // 3. Fallback to optional local Gemini API key
+      if (extracted.length === 0 && state.settings.geminiApiKey.trim() && cleanTranscript) {
         const res = await callGeminiJson(prompt);
-        extracted = Array.isArray(res && res.items) ? res.items : [];
+        extracted = Array.isArray(res && res.items) ? res.items.slice(0, 60) : [];
       }
 
       if (extracted.length === 0) {
-        throw new Error("未取得雲端 AI 萃取結果，改用離線智慧切分");
+        throw new Error("未取得雲端 AI 萃取結果，改用離線主題生詞解析");
       }
       renderYoutubeParsedPreview(extracted);
-      showToast("AI 解析完成！共產生 " + extracted.length + " 張字卡", "success");
+      showToast("AI 主題生詞解析完成！共產生 " + extracted.length + " 張字卡", "success");
     } catch (err) {
       showToast(err.message + "，自動使用離線智慧解析", "warn");
       if (raw) {
@@ -6378,8 +6650,9 @@
       title: title,
       subtitle: "匯入自 YouTube 教學解析（" + state.ytParsedItems.length + " 題）",
       category: category,
-      icon: "📺",
+      icon: "▶️",
       source: "youtube",
+      sourceType: "youtube",
       youtubeUrl: ytUrl,
       createdAt: formatNow(),
       items: state.ytParsedItems,
@@ -7335,6 +7608,7 @@
           category: analyzed.category || focusTag || "場景拍攝",
           icon: "📷",
           source: "camera",
+          sourceType: "camera",
           createdAt: analyzed.createdAt || formatNow(),
           items: finalCards,
           storyBrief: analyzed.storyBrief || confirmedStory,
@@ -7448,6 +7722,7 @@
           category: analyzed.category || focusTag || "場景拍攝",
           icon: "📷",
           source: "camera",
+          sourceType: "camera",
           createdAt: analyzed.createdAt || formatNow(),
           items: finalCards,
           storyBrief: analyzed.storyBrief || (note ? { summary: note } : null),
@@ -9879,6 +10154,8 @@
       if (ev.key === "Escape") {
         if ($("wordLookupPopover") && !$("wordLookupPopover").hidden) {
           closeWordPopover();
+        } else if ($("scenarioPickerModal") && !$("scenarioPickerModal").hidden) {
+          closeScenarioPickerModal();
         } else if ($("changelogModal") && !$("changelogModal").hidden) {
           closeChangelogModal();
         } else if ($("shadowPracticeModal") && !$("shadowPracticeModal").hidden) {
@@ -10272,6 +10549,23 @@
     const watermark = $("versionWatermark");
     if (watermark) {
       watermark.addEventListener("click", triggerDeepForceUpdate);
+    }
+
+    const brandRefreshBtn = $("brandRefreshBtn");
+    if (brandRefreshBtn) {
+      brandRefreshBtn.addEventListener("click", triggerDeepForceUpdate);
+    }
+
+    if ($("openScenarioPickerBtn")) {
+      $("openScenarioPickerBtn").addEventListener("click", openScenarioPickerModal);
+    }
+    if ($("closeScenarioPickerBtn")) {
+      $("closeScenarioPickerBtn").addEventListener("click", closeScenarioPickerModal);
+    }
+    if ($("scenarioSearchInput")) {
+      $("scenarioSearchInput").addEventListener("input", function (ev) {
+        renderScenarioPickerList(ev.target.value);
+      });
     }
 
     const openChangelogBtn = $("openChangelogBtn");

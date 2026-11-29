@@ -723,6 +723,7 @@
       : [];
 
     const source = String(raw.source || "custom");
+    const sourceType = resolveSourceType(raw);
     const chatHistory = Array.isArray(raw.chatHistory)
       ? raw.chatHistory
           .filter(function (m) {
@@ -750,8 +751,9 @@
       title: title,
       subtitle: String(raw.subtitle || "共收錄 " + items.length + " 組雙語學習內容"),
       category: String(raw.category || "自訂情境"),
-      icon: String(raw.icon || pickDefaultIcon(source)),
+      icon: String(raw.icon || pickSourceTypeIcon(sourceType) || pickDefaultIcon(source)),
       source: source,
+      sourceType: sourceType,
       youtubeUrl: String(raw.youtubeUrl || ""),
       createdAt: String(raw.createdAt || ""),
       items: items,
@@ -761,6 +763,35 @@
       weaknesses: weaknesses,
       dialog: dialog
     };
+  }
+
+  function resolveSourceType(raw) {
+    if (!raw || typeof raw !== "object") return "ai";
+    const explicit = String(raw.sourceType || "").toLowerCase().trim();
+    if (explicit === "camera" || explicit === "youtube" || explicit === "ai") {
+      return explicit;
+    }
+    const src = String(raw.source || "").toLowerCase().trim();
+    if (src === "camera") return "camera";
+    if (src === "youtube" || raw.youtubeUrl) return "youtube";
+    if (src === "builtin" || src === "ai" || src === "discuss") return "ai";
+
+    const id = String(raw.id || "").toLowerCase();
+    const cat = String(raw.category || "").toLowerCase();
+    const title = String(raw.title || "").toLowerCase();
+    if (id.indexOf("cam") === 0 || cat.indexOf("拍攝") >= 0 || title.indexOf("場景拍攝") >= 0) {
+      return "camera";
+    }
+    if (id.indexOf("yt_") === 0 || cat.indexOf("youtube") >= 0 || title.indexOf("youtube") >= 0) {
+      return "youtube";
+    }
+    return "ai";
+  }
+
+  function pickSourceTypeIcon(sourceType) {
+    if (sourceType === "camera") return "📷";
+    if (sourceType === "youtube") return "▶️";
+    return "🪄";
   }
 
   function normalizeWeaknessKey(text) {
@@ -954,6 +985,7 @@
       id: sc.id,
       title: sc.title,
       source: sc.source || "custom",
+      sourceType: resolveSourceType(sc),
       createdAt: sc.createdAt || "",
       chatHistory: Array.isArray(sc.chatHistory) ? sc.chatHistory : [],
       cards: items.map(function (it, idx) {
@@ -989,6 +1021,8 @@
     DEFAULT_SCENARIOS: DEFAULT_SCENARIOS,
     normalizeItem: normalizeItem,
     normalizeScenario: normalizeScenario,
+    resolveSourceType: resolveSourceType,
+    pickSourceTypeIcon: pickSourceTypeIcon,
     normalizeDialog: normalizeDialog,
     normalizeStoryBrief: normalizeStoryBrief,
     normalizeWeaknessKey: normalizeWeaknessKey,

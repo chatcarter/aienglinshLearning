@@ -123,6 +123,41 @@ textarea {
   min-width: 0;
 }
 
+.brand-refresh-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
+  margin: -4px -8px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.brand-refresh-btn:hover:not(:disabled) {
+  border-color: rgba(0, 229, 255, 0.38);
+  background: rgba(0, 229, 255, 0.08);
+}
+
+.brand-refresh-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.brand-refresh-btn:disabled,
+.brand-refresh-btn.is-updating {
+  opacity: 0.85;
+  cursor: wait;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .brand-icon {
   width: 44px;
   height: 44px;
@@ -136,14 +171,17 @@ textarea {
   place-items: center;
 }
 
-.brand-text h1 {
+.brand-text h1,
+.brand-title-h1 {
   margin: 0;
   font-size: clamp(1.05rem, 2.4vw, 1.35rem);
   font-weight: 700;
   letter-spacing: 0.01em;
+  color: var(--text-primary);
 }
 
 .brand-subtitle {
+  display: block;
   margin: 2px 0 0;
   font-size: 0.84rem;
   color: var(--text-muted);
@@ -3242,6 +3280,7 @@ input[type="range"] {
   #saveYtTranscriptAiKeyBtn,
   #ytTranslateMissingBtn,
   #cardTranslateMissingBtn,
+  #openScenarioPickerBtn,
   #chatSummaryBtn {
     min-height: 38px;
   }
@@ -3866,6 +3905,207 @@ input[type="range"] {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* =========================================================================
+   v016 Current Scenario Row & Vertical Scroll Scenario Picker Modal
+   ========================================================================= */
+.scenario-current-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(24, 28, 34, 0.72);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+}
+
+.scenario-current-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.scenario-source-badge {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  background: rgba(0, 229, 255, 0.14);
+  border: 1px solid rgba(0, 229, 255, 0.38);
+}
+
+.scenario-current-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scenario-current-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-current-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-picker-trigger {
+  min-height: 38px;
+  flex-shrink: 0;
+}
+
+.scenario-picker-backdrop {
+  z-index: 950;
+}
+
+.scenario-picker-dialog {
+  max-width: 620px;
+  width: 95%;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: #25282c;
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+
+.scenario-picker-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: #1f2226;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.scenario-picker-header h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  color: var(--cyan);
+}
+
+.scenario-picker-search-wrap {
+  padding: 12px 16px 8px;
+  background: #23272c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.scenario-picker-list {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scenario-picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  min-height: 52px;
+  border-radius: var(--radius-sm);
+  background: #2e333a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.scenario-picker-item:hover {
+  border-color: rgba(0, 229, 255, 0.5);
+  background: #353b44;
+}
+
+.scenario-picker-item.is-active {
+  border-color: var(--cyan);
+  background: rgba(0, 229, 255, 0.14);
+  box-shadow: 0 0 0 1px rgba(0, 229, 255, 0.25);
+}
+
+.scenario-picker-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.scenario-picker-src-icon {
+  font-size: 1.15rem;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.scenario-picker-item-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scenario-picker-item-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-picker-item-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-picker-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scenario-picker-empty {
+  text-align: center;
+  padding: 28px 12px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
 }
 
 /* Toast Notifications */

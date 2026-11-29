@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第015C版";
+      var ver = params.get("ver") || "第016版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -25,13 +25,19 @@
   <div class="app-shell">
     <!-- Top Header -->
     <header class="app-header">
-      <div class="brand-group">
-        <div class="brand-icon" aria-hidden="true">⚡</div>
-        <div class="brand-text">
-          <h1>AI 英文生活學習與情境對話助手</h1>
-          <p class="brand-subtitle">雙語對話 × 翻面字卡 × 耳機無間斷輪播 × YouTube 解析</p>
-        </div>
-      </div>
+      <button
+        type="button"
+        class="brand-group brand-refresh-btn"
+        id="brandRefreshBtn"
+        title="點擊檢查最新版本並執行深層強制重新整理"
+        aria-label="AI 英文生活學習與情境對話助手，點擊檢查最新版本並強制重新整理"
+      >
+        <span class="brand-icon" aria-hidden="true">⚡</span>
+        <span class="brand-text">
+          <span class="brand-title-h1">AI 英文生活學習與情境對話助手</span>
+          <span class="brand-subtitle">雙語對話 × 翻面字卡 × 耳機無間斷輪播 × YouTube 解析</span>
+        </span>
+      </button>
 
       <div class="header-right">
         <button type="button" class="sync-badge sync-badge-cache" id="cloudSyncBadge" title="點擊立即與 Google Sheets 雲端雙向同步">
@@ -74,7 +80,18 @@
         </div>
       </div>
 
-      <div class="scenario-chips" id="scenarioList" role="listbox" aria-label="切換學習情境"></div>
+      <div class="scenario-current-row" id="scenarioCurrentRow">
+        <div class="scenario-current-info">
+          <span class="scenario-source-badge" id="activeScenarioSourceIcon" title="情境來源">🪄</span>
+          <div class="scenario-current-texts">
+            <div class="scenario-current-title" id="activeScenarioTitle">載入中...</div>
+            <div class="scenario-current-meta" id="activeScenarioMeta">0 題</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-cyan btn-sm scenario-picker-trigger" id="openScenarioPickerBtn">
+          🗂️ 切換情境 (<span id="scenarioTotalCount">0</span>)
+        </button>
+      </div>
     </section>
 
     <!-- Main Navigation Tabs -->
@@ -932,21 +949,21 @@
       </section>
     </main>
 
-    <!-- App Footer (Version Watermark & Changelog v015C) -->
+    <!-- App Footer (Version Watermark & Changelog v016) -->
     <footer class="app-footer">
       <div class="footer-inner">
         <button
           type="button"
           class="version-watermark"
           id="versionWatermark"
-          title="第015C版 2026/11/29 20:19 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
-          aria-label="第015C版，點擊執行深層強制更新"
-        >第015C版</button>
+          title="第016版 2026/11/29 20:43 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第016版，點擊執行深層強制更新"
+        >第016版</button>
         <button
           type="button"
           class="btn btn-outline btn-sm changelog-trigger-btn"
           id="openChangelogBtn"
-          title="查看完整版本更新日誌（第001版～第015C版）"
+          title="查看完整版本更新日誌（第001版～第016版）"
           aria-label="開啟版本更新日誌"
         >📜 更新日誌</button>
       </div>
@@ -1413,18 +1430,29 @@
     </div>
   </div>
 
-  <!-- MODAL 6: Changelog Modal (v015C, z-index: 950) -->
+  <!-- MODAL 6: Changelog Modal (v016, z-index: 950) -->
   <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
     <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
       <div class="modal-header sticky-header changelog-modal-header">
         <div class="modal-header-title-group">
           <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
-          <span class="badge badge-cyan">第001版 ～ 第015C版</span>
+          <span class="badge badge-cyan">第001版 ～ 第016版</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
       </div>
       <div class="changelog-modal-body">
         <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第016版</span>
+                <span class="changelog-date">2026/11/29 20:43</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>情境上下滑動視窗、來源分類圖示、頂部品牌快刷按鈕與 YouTube 主題生詞＋延伸例句</strong></div><ul class="changelog-items"><li>(1) 將原本長橫向捲軸情境列改為「目前選中情境顯示列 ＋ 『🗂️ 切換情境』按鈕」，點擊展開清爽的上下滑動簡易選擇視窗（<code>#scenarioPickerModal</code>，含明確 <code>✕</code> 關閉鈕與搜尋篩選框），選取即切換並關閉；</li><li>(2) 新增情境來源分類標記（<code>sourceType</code>）與自動推斷：拍照／場景拍攝顯示 <code>📷</code>、YouTube 匯入顯示 <code>▶️</code>、情境故事／AI 共創與預設情境顯示 <code>🪄</code>，於目前選中列與選擇視窗同步呈現；</li><li>(3) 將頁首左上角品牌標題區塊升級為可點擊「版本確認與強制重新整理」快捷按鈕（<code>#brandRefreshBtn</code>），點擊直接執行與底部膠囊相同的 <code>no-store</code> 版本檢查與深層強制重載；</li><li>(4) YouTube 匯入徹底過濾網址與 <code>youtube-transcript.ai</code> 宣傳結尾，並回歸「辨識影片主題 ➔ 挑出主題相關生詞／短片語（上限 60 個）＋ 簡短延伸例句」結構（AI 走 <code>geminiProxy</code> / 個人 Key，離線亦改抓核心實詞／短片語搭配原句例句，不再把整段長句直接當生詞）；</li><li>(5) 頁尾膠囊與更新日誌更新為 <code>第016版</code>，所有新增控制列與視窗採彈性換行與手機最小 <code>38px</code> 觸控高度零重疊。</li></ul>
+            </div>
+          </div>
           <div class="changelog-card">
             <div class="changelog-card-head">
               <div class="changelog-badge-group">
@@ -1642,6 +1670,29 @@
     </div>
   </div>
 
+  <!-- MODAL 7: Vertical Scroll Scenario Picker Modal (v016, z-index: 950) -->
+  <div class="modal-backdrop scenario-picker-backdrop" id="scenarioPickerModal" hidden>
+    <div class="modal-dialog modal-dialog-lg scenario-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="scenarioPickerTitle">
+      <div class="modal-header sticky-header scenario-picker-header">
+        <div class="modal-header-title-group">
+          <h2 id="scenarioPickerTitle">🗂️ 切換學習情境</h2>
+          <span class="badge badge-cyan">📷 拍照 / ▶️ YT / 🪄 AI</span>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeScenarioPickerBtn" aria-label="關閉情境選擇視窗">✕</button>
+      </div>
+      <div class="scenario-picker-search-wrap">
+        <input
+          type="search"
+          id="scenarioSearchInput"
+          class="text-input"
+          placeholder="🔍 搜尋情境名稱、來源或分類..."
+          aria-label="搜尋學習情境"
+        />
+      </div>
+      <div class="scenario-picker-list" id="scenarioList" role="listbox" aria-label="學習情境清單"></div>
+    </div>
+  </div>
+
   <!-- Tap-to-Lookup Word Popover (v014, z-index: 900) -->
   <div class="word-lookup-popover" id="wordLookupPopover" role="dialog" aria-label="單字即時查詢" hidden>
     <div class="word-popover-head">
@@ -1669,7 +1720,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第015C版";
+      var ver = params.get("ver") || "第016版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
