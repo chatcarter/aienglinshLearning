@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第008版",
-    updatedAt: "2026/11/29 17:11"
+    version: "第009版",
+    updatedAt: "2026/11/29 17:30"
   };
 
   const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
@@ -140,6 +140,21 @@
       loop: true,
       pauseMs: 1000,
       isGenerating: false
+    },
+
+    // v009 Unified Console Sub-Mode & Native <audio loop> Lock-Screen Player
+    consoleMode: "alt", // "alt" | "dialog" | "carousel"
+    lockscreen: {
+      isBuilding: false,
+      buildSessionId: 0,
+      blobUrl: "",
+      loop: true,
+      playbackRate: 1.0,
+      totalDurationSec: 0,
+      chapters: [],
+      activeChapterIndex: -1,
+      modeLabel: "",
+      scenarioTitle: ""
     }
   };
 
@@ -880,10 +895,20 @@
         stopCarouselPlayer();
       }
     }
+    if (exceptOwner !== "lockscreen") {
+      const lsAudio = $("lockscreenAudioEl");
+      if (lsAudio && !lsAudio.paused) {
+        try {
+          lsAudio.pause();
+        } catch (_) {}
+      }
+    }
+    const lsAudioActive = $("lockscreenAudioEl") && !$("lockscreenAudioEl").paused;
     if (
       state.altLoop.status !== "playing" &&
       state.dialogPlayer.status !== "playing" &&
-      state.player.status !== "playing"
+      state.player.status !== "playing" &&
+      !lsAudioActive
     ) {
       if (
         state.altLoop.status === "idle" &&
@@ -4012,6 +4037,7 @@
   // =========================================================================
   function switchHearingConsoleTab(tabName) {
     const mode = tabName === "dialog" || tabName === "carousel" ? tabName : "alt";
+    state.consoleMode = mode;
     $("consolePaneAlt").hidden = mode !== "alt";
     $("consolePaneDialog").hidden = mode !== "dialog";
     if ($("consolePaneCarousel")) {
@@ -4574,6 +4600,656 @@
   }
 
   // =========================================================================
+  // v009 Lock-Screen Native <audio loop> Track Synthesizer & Player
+  // =========================================================================
+  function splitTtsChunks(text, maxLen) {
+    const cleaned = String(text || "").replace(/\s+/g, " ").trim();
+    if (!cleaned) return [];
+    const limit = maxLen || 180;
+    if (cleaned.length <= limit) return [cleaned];
+
+    const parts = [];
+    let rest = cleaned;
+    while (rest.length > limit) {
+      const slice = rest.slice(0, limit);
+      let cut = Math.max(
+        slice.lastIndexOf("。"),
+        slice.lastIndexOf(". "),
+        slice.lastIndexOf("！"),
+        slice.lastIndexOf("？"),
+        slice.lastIndexOf("；"),
+        slice.lastIndexOf(", "),
+        slice.lastIndexOf("，"),
+        slice.lastIndexOf(" ")
+      );
+      if (cut < Math.floor(limit * 0.4)) cut = limit;
+      parts.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) parts.push(rest);
+    return parts.filter(Boolean);
+  }
+
+  function buildLockscreenSequencePlan() {
+    const active = getActiveScenario();
+    const scenarioTitle = active ? active.title : "AI 英文生活學習";
+    const mode = state.consoleMode || "alt";
+    const chaptersInput = [];
+    let modeLabel = "";
+
+    const pushStepChunks = function (steps, text, lang, pauseMs) {
+      const chunks = splitTtsChunks(text, 180);
+      chunks.forEach(function (chunk, idx) {
+        const isLast = idx === chunks.length - 1;
+        steps.push({
+          text: chunk,
+          lang: lang,
+          pauseMs: isLast ? pauseMs : 120
+        });
+      });
+    };
+
+    if (mode === "dialog") {
+      modeLabel = "20句 A/B 配對對話";
+      const lines = active && active.dialog ? active.dialog.lines : [];
+      if (lines.length === 0) {
+        throw new Error("目前情境尚未生成 20 句 A/B 對話，請先點擊「一鍵生成 20 句 A/B 對話」");
+      }
+      const totalRounds = Math.ceil(lines.length / 2);
+      const dMode = state.dialogPlayer.mode || "paired";
+      const dPause = state.dialogPlayer.pauseMs || 1000;
+      const tipOn = Boolean(state.dialogPlayer.shortTipEnabled);
+
+      for (let r = 0; r < totalRounds; r += 1) {
+        const lineA = lines[r * 2];
+        const lineB = lines[r * 2 + 1];
+        if (!lineA) continue;
+        const steps = [];
+        // Pass 1 English
+        pushStepChunks(steps, lineA.en, "en-US", lineB ? 320 : (dMode === "fast" ? 480 : 680));
+        if (lineB) {
+          pushStepChunks(steps, lineB.en, "en-US", dMode === "fast" ? 480 : 680);
+        }
+        // Pass 2 English
+        if (dMode !== "fast") {
+          pushStepChunks(steps, lineA.en, "en-US", lineB ? 320 : 480);
+          if (lineB) {
+            pushStepChunks(steps, lineB.en, "en-US", dMode === "en" ? dPause : 480);
+          }
+        }
+        // Chinese translations & shortTip
+        if (dMode !== "en") {
+          const tip = tipOn ? buildPairShortTip(lineA, lineB) : "";
+          pushStepChunks(steps, lineA.zh, "zh-TW", lineB ? 300 : (tip ? 420 : dPause));
+          if (lineB) {
+            pushStepChunks(steps, lineB.zh, "zh-TW", tip ? 420 : dPause);
+          }
+          if (tip) {
+            pushStepChunks(steps, tip, "zh-TW", dPause);
+          }
+        }
+        if (steps.length > 0) {
+          chaptersInput.push({
+            title: "第 " + (r + 1) + " 組 · " + lineA.en,
+            subtitle: lineB ? lineB.en : lineA.zh,
+            steps: steps
+          });
+        }
+      }
+    } else if (mode === "carousel") {
+      modeLabel = "全題庫混排輪播";
+      if (state.player.queue.length === 0) {
+        rebuildPlayerQueue();
+      }
+      const queue = state.player.queue.slice();
+      if (queue.length === 0) {
+        throw new Error("目前所選輪播題庫沒有題目");
+      }
+      const pauseMs = state.settings.pauseMs || 1500;
+      queue.forEach(function (item) {
+        const steps = [];
+        pushStepChunks(steps, item.word, "en-US", pauseMs);
+        pushStepChunks(steps, item.word, "en-US", 350);
+        if (item.meaningZh) pushStepChunks(steps, item.meaningZh, "zh-TW", 450);
+        if (item.exampleEn) pushStepChunks(steps, item.exampleEn, "en-US", 450);
+        if (item.exampleZh) pushStepChunks(steps, item.exampleZh, "zh-TW", 900);
+        if (steps.length > 0) {
+          chaptersInput.push({
+            title: item.word,
+            subtitle: item.meaningZh || item.exampleZh || "",
+            steps: steps
+          });
+        }
+      });
+    } else {
+      modeLabel = "單字＋例句交替";
+      const queue = buildAltLoopQueue();
+      if (queue.length === 0) {
+        throw new Error("目前所選範圍沒有單字題目");
+      }
+      const pauseMs = state.altLoop.pauseMs || 1000;
+      queue.forEach(function (item) {
+        const steps = [];
+        const stages = [
+          { text: item.word, lang: "en-US", times: state.altLoop.wordRepeat },
+          { text: item.meaningZh, lang: "zh-TW", times: state.altLoop.meaningRepeat },
+          { text: item.exampleEn, lang: "en-US", times: state.altLoop.exampleRepeat },
+          { text: item.exampleZh, lang: "zh-TW", times: state.altLoop.exampleZhRepeat }
+        ];
+        stages.forEach(function (st) {
+          if (!st.text || st.times <= 0) return;
+          for (let i = 0; i < st.times; i += 1) {
+            pushStepChunks(steps, st.text, st.lang, i + 1 < st.times ? 450 : pauseMs);
+          }
+        });
+        if (steps.length > 0) {
+          chaptersInput.push({
+            title: item.word,
+            subtitle: item.meaningZh || item.exampleZh || "",
+            steps: steps
+          });
+        }
+      });
+    }
+
+    if (chaptersInput.length === 0) {
+      throw new Error("目前設定沒有任何可朗讀的語音片段（請檢查念幾次是否皆為 0 次）");
+    }
+
+    return {
+      modeLabel: modeLabel,
+      scenarioTitle: scenarioTitle,
+      chaptersInput: chaptersInput
+    };
+  }
+
+  function base64ToArrayBuffer(b64) {
+    const binStr = window.atob(b64);
+    const len = binStr.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i += 1) {
+      bytes[i] = binStr.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  function audioBufferToMonoResampled(audioBuf, targetRate) {
+    const channels = audioBuf.numberOfChannels || 1;
+    const srcLen = audioBuf.length;
+    const srcRate = audioBuf.sampleRate || targetRate;
+
+    // Mix down to mono
+    const mono = new Float32Array(srcLen);
+    for (let ch = 0; ch < channels; ch += 1) {
+      const chData = audioBuf.getChannelData(ch);
+      for (let i = 0; i < srcLen; i += 1) {
+        mono[i] += chData[i] / channels;
+      }
+    }
+
+    if (srcRate === targetRate) {
+      return mono;
+    }
+
+    const outLen = Math.max(1, Math.round((srcLen * targetRate) / srcRate));
+    const out = new Float32Array(outLen);
+    const ratio = (srcLen - 1) / Math.max(1, outLen - 1);
+    for (let i = 0; i < outLen; i += 1) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const s0 = mono[idx] || 0;
+      const s1 = mono[Math.min(idx + 1, srcLen - 1)] || s0;
+      out[i] = s0 + (s1 - s0) * frac;
+    }
+    return out;
+  }
+
+  function encodeMonoWavBuffer(samples, sampleRate) {
+    const numSamples = samples.length;
+    const dataSize = numSamples * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buf);
+
+    const writeAscii = function (offset, str) {
+      for (let i = 0; i < str.length; i += 1) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    writeAscii(0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    writeAscii(8, "WAVE");
+    writeAscii(12, "fmt ");
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); // ByteRate
+    view.setUint16(32, 2, true); // BlockAlign
+    view.setUint16(34, 16, true); // BitsPerSample
+    writeAscii(36, "data");
+    view.setUint32(40, dataSize, true);
+
+    let offset = 44;
+    for (let i = 0; i < numSamples; i += 1) {
+      const clamped = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+      offset += 2;
+    }
+    return buf;
+  }
+
+  function syncLockscreenMediaSession(chapter) {
+    if (!("mediaSession" in navigator)) return;
+    const audioEl = $("lockscreenAudioEl");
+    if (!audioEl) return;
+
+    state.activeAudioOwner = "lockscreen";
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: chapter ? chapter.title : state.lockscreen.scenarioTitle || "鎖屏英語聽力循環",
+        artist: chapter ? chapter.subtitle : state.lockscreen.modeLabel || "AI 英文生活學習",
+        album: (state.lockscreen.scenarioTitle || "情境") + " · 鎖屏背景音軌"
+      });
+      navigator.mediaSession.setActionHandler("play", function () {
+        audioEl.play().catch(function () {});
+      });
+      navigator.mediaSession.setActionHandler("pause", function () {
+        audioEl.pause();
+      });
+      navigator.mediaSession.setActionHandler("previoustrack", function () {
+        jumpLockscreenChapter(-1);
+      });
+      navigator.mediaSession.setActionHandler("nexttrack", function () {
+        jumpLockscreenChapter(1);
+      });
+      syncMediaPlaybackState(audioEl.paused ? "paused" : "playing");
+      if (
+        typeof navigator.mediaSession.setPositionState === "function" &&
+        Number.isFinite(audioEl.duration) &&
+        audioEl.duration > 0
+      ) {
+        navigator.mediaSession.setPositionState({
+          duration: audioEl.duration,
+          playbackRate: audioEl.playbackRate || 1.0,
+          position: Math.min(audioEl.duration, Math.max(0, audioEl.currentTime || 0))
+        });
+      }
+    } catch (_) {}
+  }
+
+  function renderLockscreenChapters() {
+    const listEl = $("lockscreenChaptersList");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    state.lockscreen.chapters.forEach(function (ch, idx) {
+      const btn = createEl(
+        "button",
+        "lockscreen-chapter-item" + (idx === state.lockscreen.activeChapterIndex ? " is-active" : "")
+      );
+      btn.type = "button";
+      btn.dataset.chapterIdx = String(idx);
+
+      const main = createEl("div", "lockscreen-chapter-main");
+      main.appendChild(createEl("div", "lockscreen-chapter-title", (idx + 1) + ". " + ch.title));
+      if (ch.subtitle) {
+        main.appendChild(createEl("div", "lockscreen-chapter-sub", ch.subtitle));
+      }
+      btn.appendChild(main);
+      btn.appendChild(createEl("span", "lockscreen-chapter-time", formatMmSs(Math.floor(ch.startSec))));
+
+      btn.addEventListener("click", function () {
+        seekLockscreenToChapter(idx);
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
+  function updateLockscreenHighlight(currentSec, forceRender) {
+    const chapters = state.lockscreen.chapters;
+    if (!chapters.length) return;
+    let foundIdx = 0;
+    for (let i = 0; i < chapters.length; i += 1) {
+      if (currentSec >= chapters[i].startSec && currentSec < chapters[i].endSec) {
+        foundIdx = i;
+        break;
+      }
+      if (currentSec >= chapters[i].startSec) {
+        foundIdx = i;
+      }
+    }
+
+    const ch = chapters[foundIdx];
+    const changed = foundIdx !== state.lockscreen.activeChapterIndex;
+    state.lockscreen.activeChapterIndex = foundIdx;
+
+    if (changed || forceRender) {
+      if ($("lockscreenNowBadge")) {
+        $("lockscreenNowBadge").textContent = "第 " + (foundIdx + 1) + " / " + chapters.length + " 段";
+      }
+      if ($("lockscreenNowTitle")) {
+        $("lockscreenNowTitle").textContent = ch.title;
+      }
+      if ($("lockscreenNowSub")) {
+        $("lockscreenNowSub").textContent = ch.subtitle || "循環播放中";
+      }
+      const listEl = $("lockscreenChaptersList");
+      if (listEl) {
+        const items = listEl.querySelectorAll(".lockscreen-chapter-item");
+        items.forEach(function (el, idx) {
+          el.classList.toggle("is-active", idx === foundIdx);
+          if (idx === foundIdx && changed) {
+            try {
+              el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            } catch (_) {}
+          }
+        });
+      }
+    }
+
+    const audioEl = $("lockscreenAudioEl");
+    if (audioEl && !audioEl.paused) {
+      syncLockscreenMediaSession(ch);
+    }
+  }
+
+  function seekLockscreenToChapter(idx) {
+    const chapters = state.lockscreen.chapters;
+    const audioEl = $("lockscreenAudioEl");
+    if (!chapters.length || !audioEl) return;
+    const safeIdx = Math.max(0, Math.min(chapters.length - 1, idx));
+    const ch = chapters[safeIdx];
+    audioEl.currentTime = Math.min(ch.startSec + 0.02, Math.max(0, (audioEl.duration || ch.endSec) - 0.1));
+    updateLockscreenHighlight(audioEl.currentTime, true);
+    if (audioEl.paused) {
+      audioEl.play().catch(function () {});
+    } else {
+      syncLockscreenMediaSession(ch);
+    }
+  }
+
+  function jumpLockscreenChapter(delta) {
+    const chapters = state.lockscreen.chapters;
+    if (!chapters.length) return;
+    const cur = state.lockscreen.activeChapterIndex >= 0 ? state.lockscreen.activeChapterIndex : 0;
+    const nextIdx = (cur + delta + chapters.length) % chapters.length;
+    seekLockscreenToChapter(nextIdx);
+  }
+
+  function setLockscreenPlaybackRate(rate) {
+    const r = Number(rate) || 1.0;
+    state.lockscreen.playbackRate = r;
+    const audioEl = $("lockscreenAudioEl");
+    if (audioEl) {
+      audioEl.playbackRate = r;
+      if ("preservesPitch" in audioEl) audioEl.preservesPitch = true;
+      if ("webkitPreservesPitch" in audioEl) audioEl.webkitPreservesPitch = true;
+      if ("mozPreservesPitch" in audioEl) audioEl.mozPreservesPitch = true;
+    }
+    const group = $("lockscreenSpeedGroup");
+    if (group) {
+      group.querySelectorAll("button[data-speed]").forEach(function (btn) {
+        const active = Math.abs(Number(btn.dataset.speed) - r) < 0.01;
+        btn.className = "btn btn-sm " + (active ? "btn-cyan" : "btn-outline");
+      });
+    }
+    const ch = state.lockscreen.chapters[state.lockscreen.activeChapterIndex];
+    if (audioEl && !audioEl.paused) {
+      syncLockscreenMediaSession(ch);
+    }
+  }
+
+  function releaseLockscreenPlayer() {
+    state.lockscreen.buildSessionId += 1;
+    state.lockscreen.isBuilding = false;
+    const audioEl = $("lockscreenAudioEl");
+    if (audioEl) {
+      try {
+        audioEl.pause();
+        audioEl.removeAttribute("src");
+        audioEl.load();
+      } catch (_) {}
+    }
+    if (state.lockscreen.blobUrl) {
+      try {
+        URL.revokeObjectURL(state.lockscreen.blobUrl);
+      } catch (_) {}
+      state.lockscreen.blobUrl = "";
+    }
+    state.lockscreen.chapters = [];
+    state.lockscreen.activeChapterIndex = -1;
+    state.lockscreen.totalDurationSec = 0;
+
+    if (state.activeAudioOwner === "lockscreen") {
+      state.activeAudioOwner = null;
+      syncMediaPlaybackState("none");
+    }
+    if ($("lockscreenChaptersList")) $("lockscreenChaptersList").innerHTML = "";
+    if ($("lockscreenProgressWrap")) $("lockscreenProgressWrap").hidden = true;
+    if ($("lockscreenReadyBody")) $("lockscreenReadyBody").hidden = true;
+    if ($("lockscreenPlayerCard")) $("lockscreenPlayerCard").hidden = true;
+    if ($("prepareLockscreenBtn")) {
+      $("prepareLockscreenBtn").disabled = false;
+      $("prepareLockscreenBtn").textContent = "🔒 準備鎖屏播放";
+    }
+  }
+
+  async function prepareLockscreenAudioTrack() {
+    if (state.lockscreen.isBuilding) return;
+    if (!getGasUrl()) {
+      showToast("需要連線 GAS 雲端語音中繼才能合成鎖屏音軌", "warn");
+      return;
+    }
+
+    let plan;
+    try {
+      plan = buildLockscreenSequencePlan();
+    } catch (err) {
+      showToast(err.message || "無法建立播放清單", "warn");
+      return;
+    }
+
+    // Release any previous blob URL without hiding the card
+    const oldAudio = $("lockscreenAudioEl");
+    if (oldAudio) {
+      try {
+        oldAudio.pause();
+        oldAudio.removeAttribute("src");
+        oldAudio.load();
+      } catch (_) {}
+    }
+    if (state.lockscreen.blobUrl) {
+      try {
+        URL.revokeObjectURL(state.lockscreen.blobUrl);
+      } catch (_) {}
+      state.lockscreen.blobUrl = "";
+    }
+
+    const buildSession = ++state.lockscreen.buildSessionId;
+    state.lockscreen.isBuilding = true;
+    state.lockscreen.modeLabel = plan.modeLabel;
+    state.lockscreen.scenarioTitle = plan.scenarioTitle;
+
+    const prepBtn = $("prepareLockscreenBtn");
+    if (prepBtn) {
+      prepBtn.disabled = true;
+      prepBtn.textContent = "⏳ 正在合成鎖屏音軌...";
+    }
+    if ($("lockscreenPlayerCard")) $("lockscreenPlayerCard").hidden = false;
+    if ($("lockscreenModeBadge")) {
+      $("lockscreenModeBadge").textContent = plan.modeLabel + " · " + plan.chaptersInput.length + " 段";
+    }
+    if ($("lockscreenProgressWrap")) $("lockscreenProgressWrap").hidden = false;
+    if ($("lockscreenReadyBody")) $("lockscreenReadyBody").hidden = true;
+    if ($("lockscreenProgressFill")) $("lockscreenProgressFill").style.width = "5%";
+
+    // Deduplicate unique text+lang segments across entire playlist
+    const uniqueMap = new Map();
+    plan.chaptersInput.forEach(function (ch) {
+      ch.steps.forEach(function (st) {
+        const segKey = st.lang + "::" + st.text;
+        st.segKey = segKey;
+        if (!uniqueMap.has(segKey)) {
+          uniqueMap.set(segKey, { key: segKey, text: st.text, lang: st.lang });
+        }
+      });
+    });
+
+    const uniqueSegments = Array.from(uniqueMap.values());
+    const BATCH_SIZE = 6;
+    const totalBatches = Math.ceil(uniqueSegments.length / BATCH_SIZE);
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      state.lockscreen.isBuilding = false;
+      if (prepBtn) {
+        prepBtn.disabled = false;
+        prepBtn.textContent = "🔒 準備鎖屏播放";
+      }
+      showToast("此瀏覽器不支援 Web Audio 音軌合成", "error");
+      return;
+    }
+
+    const audioCtx = new AudioCtx();
+    const TARGET_RATE = 24000;
+    const decodedMap = new Map();
+
+    try {
+      for (let b = 0; b < totalBatches; b += 1) {
+        if (buildSession !== state.lockscreen.buildSessionId) {
+          try { audioCtx.close(); } catch (_) {}
+          return;
+        }
+        const slice = uniqueSegments.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+        if ($("lockscreenProgressText")) {
+          $("lockscreenProgressText").textContent =
+            "⏳ 正在準備鎖屏音軌 (" + (b + 1) + "/" + totalBatches + ")...";
+        }
+        if ($("lockscreenProgressFill")) {
+          $("lockscreenProgressFill").style.width =
+            Math.round(((b + 0.5) / totalBatches) * 82) + "%";
+        }
+
+        const res = await gasPost({ action: "ttsBatch", segments: slice }, 60000);
+        if (buildSession !== state.lockscreen.buildSessionId) {
+          try { audioCtx.close(); } catch (_) {}
+          return;
+        }
+
+        const items = Array.isArray(res && res.items) ? res.items : [];
+        for (let k = 0; k < items.length; k += 1) {
+          const it = items[k];
+          if (!it || !it.base64) continue;
+          const arrBuf = base64ToArrayBuffer(it.base64);
+          const decoded = await audioCtx.decodeAudioData(arrBuf);
+          const pcmMono = audioBufferToMonoResampled(decoded, TARGET_RATE);
+          decodedMap.set(it.key, pcmMono);
+        }
+      }
+
+      if (buildSession !== state.lockscreen.buildSessionId) {
+        try { audioCtx.close(); } catch (_) {}
+        return;
+      }
+
+      if ($("lockscreenProgressText")) {
+        $("lockscreenProgressText").textContent = "🎛️ 正在記憶體組裝連續 WAV 循環音軌...";
+      }
+      if ($("lockscreenProgressFill")) {
+        $("lockscreenProgressFill").style.width = "92%";
+      }
+
+      // Calculate total samples and chapter boundaries
+      let totalSamples = 0;
+      const builtChapters = [];
+      plan.chaptersInput.forEach(function (ch, idx) {
+        const chStartSample = totalSamples;
+        let hasAudio = false;
+        ch.steps.forEach(function (st) {
+          const pcm = decodedMap.get(st.segKey);
+          if (pcm && pcm.length > 0) {
+            hasAudio = true;
+            totalSamples += pcm.length;
+            totalSamples += Math.round(((st.pauseMs || 400) / 1000) * TARGET_RATE);
+          }
+        });
+        if (hasAudio) {
+          builtChapters.push({
+            index: idx,
+            title: ch.title,
+            subtitle: ch.subtitle,
+            startSample: chStartSample,
+            endSample: totalSamples,
+            startSec: chStartSample / TARGET_RATE,
+            endSec: totalSamples / TARGET_RATE,
+            steps: ch.steps
+          });
+        }
+      });
+
+      if (totalSamples === 0 || builtChapters.length === 0) {
+        throw new Error("未能成功取得語音音訊片段，請稍後重試");
+      }
+
+      const masterSamples = new Float32Array(totalSamples);
+      let cursor = 0;
+      builtChapters.forEach(function (ch) {
+        ch.steps.forEach(function (st) {
+          const pcm = decodedMap.get(st.segKey);
+          if (pcm && pcm.length > 0) {
+            masterSamples.set(pcm, cursor);
+            cursor += pcm.length;
+            cursor += Math.round(((st.pauseMs || 400) / 1000) * TARGET_RATE);
+          }
+        });
+        delete ch.steps;
+      });
+
+      const wavBuf = encodeMonoWavBuffer(masterSamples, TARGET_RATE);
+      const blob = new Blob([wavBuf], { type: "audio/wav" });
+      const blobUrl = URL.createObjectURL(blob);
+
+      state.lockscreen.blobUrl = blobUrl;
+      state.lockscreen.chapters = builtChapters;
+      state.lockscreen.activeChapterIndex = 0;
+      state.lockscreen.totalDurationSec = totalSamples / TARGET_RATE;
+
+      const audioEl = $("lockscreenAudioEl");
+      if (audioEl) {
+        audioEl.loop = Boolean(state.lockscreen.loop);
+        if ($("lockscreenLoopCheck")) $("lockscreenLoopCheck").checked = Boolean(state.lockscreen.loop);
+        audioEl.src = blobUrl;
+        setLockscreenPlaybackRate(state.lockscreen.playbackRate || 1.0);
+      }
+
+      if ($("lockscreenProgressFill")) $("lockscreenProgressFill").style.width = "100%";
+      if ($("lockscreenProgressWrap")) $("lockscreenProgressWrap").hidden = true;
+      if ($("lockscreenReadyBody")) $("lockscreenReadyBody").hidden = false;
+      renderLockscreenChapters();
+      updateLockscreenHighlight(0, true);
+      showToast(
+        "🔒 鎖屏音軌準備完成（總長 " + formatMmSs(Math.ceil(state.lockscreen.totalDurationSec)) + "），請按播放鍵開始！",
+        "success"
+      );
+    } catch (err) {
+      if (buildSession === state.lockscreen.buildSessionId) {
+        showToast("鎖屏音軌合成失敗：" + err.message, "error");
+        releaseLockscreenPlayer();
+      }
+    } finally {
+      try { audioCtx.close(); } catch (_) {}
+      if (buildSession === state.lockscreen.buildSessionId) {
+        state.lockscreen.isBuilding = false;
+        if (prepBtn) {
+          prepBtn.disabled = false;
+          prepBtn.textContent = "🔒 準備鎖屏播放";
+        }
+      }
+    }
+  }
+
+  // =========================================================================
   // Event Wiring & Bootstrap
   // =========================================================================
   function bindEvents() {
@@ -4801,6 +5477,66 @@
     if ($("consoleTabCarouselBtn")) {
       $("consoleTabCarouselBtn").addEventListener("click", function () {
         switchHearingConsoleTab("carousel");
+      });
+    }
+
+    // v009 Lock-Screen Background Native <audio loop> Player Events
+    if ($("prepareLockscreenBtn")) {
+      $("prepareLockscreenBtn").addEventListener("click", prepareLockscreenAudioTrack);
+    }
+    if ($("lockscreenCloseBtn")) {
+      $("lockscreenCloseBtn").addEventListener("click", releaseLockscreenPlayer);
+    }
+    if ($("lockscreenLoopCheck")) {
+      $("lockscreenLoopCheck").addEventListener("change", function (ev) {
+        state.lockscreen.loop = ev.target.checked;
+        const audioEl = $("lockscreenAudioEl");
+        if (audioEl) audioEl.loop = Boolean(ev.target.checked);
+      });
+    }
+    if ($("lockscreenSpeedGroup")) {
+      $("lockscreenSpeedGroup").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("button[data-speed]");
+        if (!btn) return;
+        setLockscreenPlaybackRate(parseFloat(btn.dataset.speed) || 1.0);
+      });
+    }
+    if ($("lockscreenPrevBtn")) {
+      $("lockscreenPrevBtn").addEventListener("click", function () {
+        jumpLockscreenChapter(-1);
+      });
+    }
+    if ($("lockscreenNextBtn")) {
+      $("lockscreenNextBtn").addEventListener("click", function () {
+        jumpLockscreenChapter(1);
+      });
+    }
+    if ($("lockscreenAudioEl")) {
+      const lsAudio = $("lockscreenAudioEl");
+      lsAudio.addEventListener("play", function () {
+        stopAllAudioLoops("lockscreen", { pauseOthers: true });
+        acquireWakeLock();
+        const ch = state.lockscreen.chapters[Math.max(0, state.lockscreen.activeChapterIndex)];
+        syncLockscreenMediaSession(ch);
+      });
+      lsAudio.addEventListener("pause", function () {
+        if (state.activeAudioOwner === "lockscreen") {
+          syncMediaPlaybackState("paused");
+        }
+        releaseWakeLock();
+      });
+      lsAudio.addEventListener("ended", function () {
+        if (!lsAudio.loop && state.activeAudioOwner === "lockscreen") {
+          syncMediaPlaybackState("none");
+          releaseWakeLock();
+        }
+      });
+      lsAudio.addEventListener("timeupdate", function () {
+        updateLockscreenHighlight(lsAudio.currentTime || 0, false);
+      });
+      lsAudio.addEventListener("ratechange", function () {
+        const ch = state.lockscreen.chapters[Math.max(0, state.lockscreen.activeChapterIndex)];
+        if (!lsAudio.paused) syncLockscreenMediaSession(ch);
       });
     }
 

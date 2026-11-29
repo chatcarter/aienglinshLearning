@@ -2449,6 +2449,208 @@ input[type="range"] {
   gap: 10px;
 }
 
+/* =========================================================================
+   v009 Lock-Screen Background Native <audio loop> Player Card
+   ========================================================================= */
+.lockscreen-entry-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: rgba(255, 159, 67, 0.1);
+  border: 1px solid rgba(255, 159, 67, 0.42);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.lockscreen-entry-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.lockscreen-entry-info strong {
+  color: var(--amber);
+  font-size: 0.92rem;
+}
+
+.lockscreen-player-card {
+  background: linear-gradient(160deg, #1d262c, #171d22);
+  border: 1px solid rgba(255, 159, 67, 0.55);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.lockscreen-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lockscreen-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--amber);
+  font-size: 0.98rem;
+}
+
+.lockscreen-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.lockscreen-progress-text {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.lockscreen-ready-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lockscreen-now-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.lockscreen-now-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.lockscreen-now-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.lockscreen-now-sub {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.lockscreen-audio-el {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  box-sizing: border-box;
+}
+
+.lockscreen-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lockscreen-speed-group,
+.lockscreen-chapter-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lockscreen-chapters-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.lockscreen-chapter-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+.lockscreen-chapter-item:hover {
+  border-color: var(--cyan);
+}
+
+.lockscreen-chapter-item.is-active {
+  border-color: var(--green);
+  background: rgba(46, 213, 115, 0.16);
+}
+
+.lockscreen-chapter-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lockscreen-chapter-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lockscreen-chapter-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.lockscreen-chapter-time {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 0.76rem;
+  color: var(--cyan);
+  flex-shrink: 0;
+}
+
 /* Toast Notifications */
 .toast-container {
   position: fixed;

@@ -1,12 +1,13 @@
 /**
- * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v007 完整版)
+ * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v009 完整版)
  * 功能：
  * 1. 跨設備同步 Google Sheets（Scenarios / Cards / Dialogs 三表整合 + storyBriefJson 第7欄）
  * 2. 看圖先分析情境故事（analyzeSceneStory）與依確認故事生成 10/20/30/50 組字卡（analyzeScene）
  * 3. 既有情境隨時補充敘述追加字卡或重寫對話（expandScenarioStory）
  * 4. 類 Gemini 持續情境討論與定案生成（scenarioDiscuss + chatHistory）
  * 5. 20 句 A/B 情境對話生成（含完整深度解析 + 25~35字極簡語音重點 shortTip）
- * 6. YouTube 字幕解析與雙語互動對話中繼
+ * 6. 鎖屏背景播放器批次語音合成（ttsBatch -> Base64 音訊片段）
+ * 7. YouTube 字幕解析與雙語互動對話中繼
  */
 
 const SHEET_SCENARIOS = 'Scenarios';
@@ -21,7 +22,7 @@ function doGet(e) {
     if (action === 'ping') {
       return jsonResponse_({
         ok: true,
-        message: 'GAS backend online v007',
+        message: 'GAS backend online v009',
         hasKey: Boolean(getGeminiKey_())
       });
     }
@@ -112,6 +113,10 @@ function doPost(e) {
     if (action === 'chat') {
       const reply = chatWithGemini_(body.message || '', body.scenario || null);
       return jsonResponse_({ ok: true, reply: reply });
+    }
+    if (action === 'ttsBatch') {
+      const ttsRes = synthesizeTtsBatch_(body.segments || []);
+      return jsonResponse_({ ok: true, items: ttsRes.items, errors: ttsRes.errors });
     }
 
     return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
@@ -825,6 +830,125 @@ function chatWithGemini_(userMessage, scenario) {
 
   const rawText = callGeminiApi_([{ text: prompt }], true);
   return JSON.parse(rawText);
+}
+
+function synthesizeTtsBatch_(segments) {
+  if (!Array.isArray(segments) || segments.length === 0) {
+    throw new Error('缺少欲合成的語音文字片段');
+  }
+  const items = [];
+  const errors = [];
+  const batch = segments.slice(0, 16);
+
+  for (let i = 0; i < batch.length; i++) {
+    const seg = batch[i] || {};
+    const key = String(seg.key || ('seg_' + i));
+    const text = String(seg.text || '').replace(/\s+/g, ' ').trim();
+    const lang = String(seg.lang || 'en-US');
+    if (!text) continue;
+
+    try {
+      const audio = synthesizeSingleTts_(text, lang);
+      items.push({
+        key: key,
+        mimeType: audio.mimeType,
+        base64: audio.base64
+      });
+    } catch (err) {
+      errors.push({ key: key, error: String(err) });
+    }
+  }
+
+  if (items.length === 0 && errors.length > 0) {
+    throw new Error('語音合成失敗：' + errors[0].error);
+  }
+  return { items: items, errors: errors };
+}
+
+function synthesizeSingleTts_(text, lang) {
+  const tl = String(lang || '').toLowerCase().indexOf('zh') === 0 ? 'zh-TW' : 'en';
+  const safeText = String(text || '').slice(0, 190);
+  const ttsUrl =
+    'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' +
+    encodeURIComponent(tl) +
+    '&q=' +
+    encodeURIComponent(safeText);
+
+  try {
+    const res = UrlFetchApp.fetch(ttsUrl, {
+      method: 'get',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      },
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() === 200) {
+      const bytes = res.getContent();
+      if (bytes && bytes.length > 200) {
+        return {
+          mimeType: 'audio/mpeg',
+          base64: Utilities.base64Encode(bytes)
+        };
+      }
+    }
+  } catch (e) {}
+
+  // Fallback to Gemini TTS if GEMINI_API_KEY supports audio generation
+  const apiKey = getGeminiKey_();
+  if (apiKey) {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + encodeURIComponent(apiKey);
+    const payload = {
+      contents: [{ parts: [{ text: 'Read naturally: ' + safeText }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO']
+      }
+    };
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() === 200) {
+      const parsed = JSON.parse(res.getContentText());
+      const inline = parsed && parsed.candidates && parsed.candidates[0] &&
+        parsed.candidates[0].content && parsed.candidates[0].content.parts &&
+        parsed.candidates[0].content.parts[0] && parsed.candidates[0].content.parts[0].inlineData;
+      if (inline && inline.data) {
+        const mime = String(inline.mimeType || '');
+        if (mime.indexOf('wav') !== -1 || mime.indexOf('mpeg') !== -1 || mime.indexOf('mp3') !== -1) {
+          return { mimeType: mime, base64: inline.data };
+        }
+        const pcmBytes = Utilities.base64Decode(inline.data);
+        const wavBytes = buildWavHeaderBytes_(pcmBytes, 24000, 1, 16);
+        return { mimeType: 'audio/wav', base64: Utilities.base64Encode(wavBytes) };
+      }
+    }
+  }
+
+  throw new Error('無法取得該段文字之雲端語音音訊');
+}
+
+function buildWavHeaderBytes_(pcmBytes, sampleRate, channels, bitsPerSample) {
+  const dataSize = pcmBytes.length;
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const header = [
+    82, 73, 70, 70, // RIFF
+    (dataSize + 36) & 255, ((dataSize + 36) >> 8) & 255, ((dataSize + 36) >> 16) & 255, ((dataSize + 36) >> 24) & 255,
+    87, 65, 86, 69, // WAVE
+    102, 109, 116, 32, // fmt 
+    16, 0, 0, 0, // Subchunk1Size = 16
+    1, 0, // PCM = 1
+    channels & 255, (channels >> 8) & 255,
+    sampleRate & 255, (sampleRate >> 8) & 255, (sampleRate >> 16) & 255, (sampleRate >> 24) & 255,
+    byteRate & 255, (byteRate >> 8) & 255, (byteRate >> 16) & 255, (byteRate >> 24) & 255,
+    blockAlign & 255, (blockAlign >> 8) & 255,
+    bitsPerSample & 255, (bitsPerSample >> 8) & 255,
+    100, 97, 116, 97, // data
+    dataSize & 255, (dataSize >> 8) & 255, (dataSize >> 16) & 255, (dataSize >> 24) & 255
+  ];
+  return header.map(function (b) { return b > 127 ? b - 256 : b; }).concat(pcmBytes);
 }
 
 function jsonResponse_(obj) {
