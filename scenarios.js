@@ -778,11 +778,30 @@
       .filter(Boolean)
       .join("｜");
 
+    // Extract or synthesize concise voice-only tip (25-35 chars max, no lecturing)
+    let shortTip = String(line.shortTip || line.conciseTip || line.voiceTip || "").trim();
+    if (!shortTip) {
+      const cleaned = (analysis || replaceTip || "")
+        .replace(/^(問答解析|解析|說明|這裡|這句|這題)[：:\s]*/g, "")
+        .replace(/可搭配前後句重複跟讀.*/g, "")
+        .trim();
+      if (cleaned) {
+        if (cleaned.length <= 35) {
+          shortTip = cleaned;
+        } else {
+          const cut = cleaned.slice(0, 35);
+          const pIdx = Math.max(cut.lastIndexOf("。"), cut.lastIndexOf("；"), cut.lastIndexOf("，"));
+          shortTip = (pIdx >= 14 ? cut.slice(0, pIdx) : cut) + "。";
+        }
+      }
+    }
+
     return {
       index: idx + 1,
       speaker: speaker,
       en: en,
       zh: zh || "（中文翻譯待補充）",
+      shortTip: shortTip,
       analysis: fullAnalysis || "可搭配前後句重複跟讀，熟悉此生活情境語氣。"
     };
   }

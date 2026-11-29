@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第005版",
-    updatedAt: "2026/11/29 15:53"
+    version: "第006版",
+    updatedAt: "2026/11/29 16:13"
   };
 
   const DEFAULT_GAS_URL =
@@ -29,6 +29,8 @@
     geminiModel: "gemini-2.5-flash",
     enVoiceUri: "",
     zhVoiceUri: "",
+    enRate: 0.95,
+    zhRate: 1.1,
     speechRate: 0.95,
     pauseMs: 1500
   };
@@ -113,16 +115,17 @@
       exampleZhRepeat: 1
     },
 
-    // v005 20-Line A/B Scenario Dialog & Deep Q&A Player
+    // v006 20-Line A/B Scenario Dialog Paired Player
     dialogPlayer: {
       status: "idle", // "idle" | "playing" | "paused"
       sessionId: 0,
       currentIndex: 0,
       timerId: null,
-      mode: "deep", // "deep" | "fast" | "en"
+      mode: "paired", // "paired" | "fast" | "en"
+      shortTipEnabled: true,
+      phaseText: "待命中",
       loop: true,
       pauseMs: 1000,
-      rate: 0.95,
       isGenerating: false
     }
   };
@@ -516,39 +519,72 @@
   // Speech Synthesis (TTS) Engine
   // =========================================================================
   function loadVoices() {
-    if (!("speechSynthesis" in window)) return;
-    const list = window.speechSynthesis.getVoices() || [];
-    if (list.length > 0) {
-      state.voices = list;
-      populateVoiceSelects();
+    if ("speechSynthesis" in window) {
+      const list = window.speechSynthesis.getVoices() || [];
+      if (list.length > 0) {
+        state.voices = list;
+      }
     }
+    populateVoiceSelects();
+  }
+
+  function scoreVoiceQuality(voice, langPrefix) {
+    if (!voice) return -1;
+    const name = String(voice.name || "");
+    const lang = String(voice.lang || "").toLowerCase();
+    let score = 0;
+
+    if (/natural/i.test(name)) score += 120;
+    if (/online/i.test(name) && /microsoft/i.test(name)) score += 40;
+    if (/google/i.test(name)) score += 90;
+    if (/neural|enhanced|premium|wavenet|siri/i.test(name)) score += 75;
+    if (/aria|jenny|guy|ava|samantha|daniel|hsiaochen|yunxi|yunjhe|hsiaoyu|mei-jia|ting-ting/i.test(name)) {
+      score += 45;
+    }
+    if (langPrefix === "en" && lang === "en-us") score += 30;
+    if (langPrefix === "zh" && (lang === "zh-tw" || lang === "cmn-hant-tw")) score += 35;
+    if (!voice.localService) score += 10;
+    return score;
+  }
+
+  function getSortedVoices(langPrefix) {
+    return state.voices
+      .filter(function (v) {
+        return v.lang.toLowerCase().startsWith(langPrefix);
+      })
+      .slice()
+      .sort(function (a, b) {
+        return scoreVoiceQuality(b, langPrefix) - scoreVoiceQuality(a, langPrefix);
+      });
   }
 
   function populateVoiceSelects() {
-    const enSelect = $("enVoiceSelect");
-    const zhSelect = $("zhVoiceSelect");
-    if (!enSelect || !zhSelect) return;
+    const enSelects = [$("enVoiceSelect"), $("consoleEnVoiceSelect")].filter(Boolean);
+    const zhSelects = [$("zhVoiceSelect"), $("consoleZhVoiceSelect")].filter(Boolean);
 
     const fillSelect = function (selectEl, langPrefix, currentUri, emptyLabel) {
+      const sorted = getSortedVoices(langPrefix);
       selectEl.innerHTML = "";
       const autoOpt = createEl("option", "", emptyLabel);
       autoOpt.value = "";
       selectEl.appendChild(autoOpt);
 
-      state.voices
-        .filter(function (v) {
-          return v.lang.toLowerCase().startsWith(langPrefix);
-        })
-        .forEach(function (v) {
-          const opt = createEl("option", "", v.name + " (" + v.lang + ")");
-          opt.value = v.voiceURI;
-          if (v.voiceURI === currentUri) opt.selected = true;
-          selectEl.appendChild(opt);
-        });
+      sorted.forEach(function (v, idx) {
+        const isTopNatural = idx === 0 || /natural|google|neural|enhanced/i.test(v.name);
+        const label = (isTopNatural ? "★ " : "") + v.name + " (" + v.lang + ")";
+        const opt = createEl("option", "", label);
+        opt.value = v.voiceURI;
+        if (v.voiceURI === currentUri) opt.selected = true;
+        selectEl.appendChild(opt);
+      });
     };
 
-    fillSelect(enSelect, "en", state.settings.enVoiceUri, "自動選擇最佳英文聲線 (en-US)");
-    fillSelect(zhSelect, "zh", state.settings.zhVoiceUri, "自動選擇最佳中文聲線 (zh-TW)");
+    enSelects.forEach(function (sel) {
+      fillSelect(sel, "en", state.settings.enVoiceUri, "★ 自動選擇最自然英文聲線 (Natural/Google)");
+    });
+    zhSelects.forEach(function (sel) {
+      fillSelect(sel, "zh", state.settings.zhVoiceUri, "★ 自動選擇最自然中文聲線 (Natural/Google)");
+    });
   }
 
   function pickVoice(lang) {
@@ -566,16 +602,8 @@
       if (exact) return exact;
     }
 
-    const exactLang = state.voices.find(function (v) {
-      return v.lang.toLowerCase() === lang.toLowerCase();
-    });
-    if (exactLang) return exactLang;
-
-    return (
-      state.voices.find(function (v) {
-        return v.lang.toLowerCase().startsWith(targetPrefix);
-      }) || null
-    );
+    const sorted = getSortedVoices(targetPrefix);
+    return sorted[0] || null;
   }
 
   function stopAllSpeech() {
@@ -584,7 +612,7 @@
     }
   }
 
-  function speakText(text, lang, rateOverride) {
+  function speakText(text, lang, optionsOrRate) {
     return new Promise(function (resolve) {
       const content = String(text || "").trim();
       if (!content || !("speechSynthesis" in window)) {
@@ -592,10 +620,25 @@
         return;
       }
 
+      const isZh = String(lang || "").toLowerCase().startsWith("zh");
+      const opts =
+        typeof optionsOrRate === "number"
+          ? { rate: optionsOrRate }
+          : optionsOrRate && typeof optionsOrRate === "object"
+          ? optionsOrRate
+          : {};
+
+      const defaultLangRate = isZh
+        ? state.settings.zhRate || 1.1
+        : state.settings.enRate || 0.95;
+
       try {
         const utterance = new SpeechSynthesisUtterance(content);
         utterance.lang = lang || "en-US";
-        utterance.rate = rateOverride || state.settings.speechRate || 0.95;
+        utterance.rate = opts.rate || defaultLangRate;
+        if (typeof opts.pitch === "number") {
+          utterance.pitch = opts.pitch;
+        }
         const voice = pickVoice(utterance.lang);
         if (voice) utterance.voice = voice;
 
@@ -608,7 +651,7 @@
         };
 
         // Safety watchdog in case mobile WebView/browser drops onend
-        const estimatedMs = Math.max(4500, Math.min(20000, content.length * 160));
+        const estimatedMs = Math.max(4500, Math.min(22000, content.length * 165));
         const watchdog = setTimeout(finish, estimatedMs);
 
         utterance.onend = finish;
@@ -3141,7 +3184,7 @@
         if (!isAlive()) return;
         $("altStageText").textContent = st.label + " (" + r + "/" + st.times + ")";
         updateMiniPlayerBar();
-        await speakText(st.text, st.lang, state.altLoop.rate);
+        await speakText(st.text, st.lang);
         if (!isAlive()) return;
         if (r < st.times) {
           if (!(await delayAltWithSession(450, session))) return;
@@ -3234,6 +3277,7 @@
 
     const badge = $("dialogStatusBadge");
     const progBadge = $("dialogProgressBadge");
+    const phaseBadge = $("dialogPhaseBadge");
     const nowText = $("dialogNowText");
     const playBtn = $("dialogPlayPauseBtn");
     const listEl = $("dialogLinesList");
@@ -3242,7 +3286,8 @@
     if (lines.length === 0) {
       badge.textContent = "尚未生成 20 句對話";
       badge.className = "badge badge-amber";
-      progBadge.textContent = "0 / 0 句";
+      progBadge.textContent = "0 / 0 組";
+      if (phaseBadge) phaseBadge.textContent = "待命中";
       nowText.textContent = "點擊上方「✨ 一鍵生成 20 句 A/B 對話與逐句解析」建立專屬雙人深度對話";
       playBtn.disabled = true;
       listEl.innerHTML = "";
@@ -3258,46 +3303,60 @@
     }
 
     playBtn.disabled = false;
-    badge.textContent = "已載入 " + lines.length + " 句 A/B 對話";
+    const totalRounds = Math.ceil(lines.length / 2);
+    badge.textContent = "已載入 " + lines.length + " 句（" + totalRounds + " 組 A/B 問答）";
     badge.className = "badge badge-green";
 
     if (state.dialogPlayer.status === "playing") {
-      playBtn.textContent = "⏸ 暫停對話播報";
+      playBtn.textContent = "⏸ 暫停配對播報";
       playBtn.className = "btn btn-amber";
     } else if (state.dialogPlayer.status === "paused") {
-      playBtn.textContent = "▶ 繼續對話播報";
+      playBtn.textContent = "▶ 繼續配對播報";
       playBtn.className = "btn btn-green";
     } else {
-      playBtn.textContent = "▶ 開始 20 句播報";
+      playBtn.textContent = "▶ 開始 A/B 配對播報";
       playBtn.className = "btn btn-green";
     }
 
-    const idx = Math.min(state.dialogPlayer.currentIndex, lines.length - 1);
-    const cur = lines[idx];
-    progBadge.textContent = idx + 1 + " / " + lines.length + " 句";
-    nowText.textContent = cur ? "[" + cur.speaker + "] " + cur.en + " — " + cur.zh : "";
+    const activeRound = Math.min(
+      Math.floor(state.dialogPlayer.currentIndex / 2),
+      Math.max(0, totalRounds - 1)
+    );
+    const lineA = lines[activeRound * 2];
+    const lineB = lines[activeRound * 2 + 1];
+    progBadge.textContent = "第 " + (activeRound + 1) + " / " + totalRounds + " 組";
+    if (phaseBadge) {
+      phaseBadge.textContent = state.dialogPlayer.status === "playing" ? state.dialogPlayer.phaseText : "待機中";
+    }
+    nowText.textContent = lineA
+      ? "[A] " + lineA.en + (lineB ? " ⇄ [B] " + lineB.en : "")
+      : "";
 
     listEl.innerHTML = "";
     lines.forEach(function (line, lineIdx) {
-      const isPlayingLine = state.dialogPlayer.status !== "idle" && lineIdx === idx;
-      const card = createEl("div", "dialog-line-card" + (isPlayingLine ? " is-playing" : ""));
+      const lineRound = Math.floor(lineIdx / 2);
+      const isPlayingPair = state.dialogPlayer.status !== "idle" && lineRound === activeRound;
+      const card = createEl("div", "dialog-line-card" + (isPlayingPair ? " is-playing" : ""));
 
       const head = createEl("div", "dialog-line-head");
       const spBadge = createEl(
         "span",
         "badge " + (line.speaker === "B" ? "dialog-speaker-b" : "dialog-speaker-a"),
-        "第 " + (lineIdx + 1) + " 句 · 角色 " + line.speaker
+        "第 " + (lineRound + 1) + " 組 · 第 " + (lineIdx + 1) + " 句 · 角色 " + line.speaker
       );
       head.appendChild(spBadge);
-      head.appendChild(createEl("span", "help-text", isPlayingLine ? "🔊 播報中" : "點擊跳播"));
+      head.appendChild(createEl("span", "help-text", isPlayingPair ? "🔊 本組播報中" : "點擊從此組播報"));
       card.appendChild(head);
 
       card.appendChild(createEl("div", "dialog-line-en", line.en));
       card.appendChild(createEl("div", "dialog-line-zh", line.zh));
-      card.appendChild(createEl("div", "dialog-line-analysis", "💡 逐句問答解析：" + line.analysis));
+      if (line.shortTip) {
+        card.appendChild(createEl("div", "dialog-line-shorttip", "🎧 語音精簡重點：" + line.shortTip));
+      }
+      card.appendChild(createEl("div", "dialog-line-analysis", "📖 完整閱讀解析：" + line.analysis));
 
       card.addEventListener("click", function () {
-        state.dialogPlayer.currentIndex = lineIdx;
+        state.dialogPlayer.currentIndex = lineRound * 2;
         startDialogPlayer();
       });
 
@@ -3314,7 +3373,7 @@
     state.dialogPlayer.isGenerating = true;
     const btn = $("generateDialogBtn");
     btn.disabled = true;
-    btn.textContent = "⏳ AI 正在生成 20 句 A/B 對話與逐句解析...";
+    btn.textContent = "⏳ AI 正在生成 20 句 A/B 對話與極簡解析...";
 
     try {
       let rawDialog = null;
@@ -3337,8 +3396,8 @@
         const prompt = [
           "Create a 20-line A/B English conversation (10 turns, Speaker A asks/starts, Speaker B replies) for scenario: " + active.title,
           "Vocabulary reference: " + wordsPreview,
-          "For EVERY single line, include deep Traditional Chinese Q&A analysis (what was asked/answered, why it is phrased this way, and alternative expressions).",
-          'Return ONLY valid JSON: {"title":"...","lines":[{"speaker":"A","en":"...","zh":"...","analysis":"..."}]}'
+          "For EVERY line include: speaker ('A'|'B'), en, zh, shortTip (25-35 Traditional Chinese chars concise voice tip), and analysis (detailed reading explanation).",
+          'Return ONLY valid JSON: {"title":"...","lines":[{"speaker":"A","en":"...","zh":"...","shortTip":"...","analysis":"..."}]}'
         ].join("\n");
         rawDialog = await callGeminiJson(prompt);
       } else {
@@ -3358,7 +3417,7 @@
       }
       state.dialogPlayer.currentIndex = 0;
       renderDialogSection();
-      showToast("已成功生成 " + normDialog.lines.length + " 句 A/B 情境對話與深度解析！🎉", "success");
+      showToast("已成功生成 " + normDialog.lines.length + " 句 A/B 情境對話與極簡解析！🎉", "success");
     } catch (err) {
       showToast("生成 20 句對話失敗：" + err.message, "error");
     } finally {
@@ -3366,6 +3425,21 @@
       btn.disabled = false;
       btn.textContent = "✨ 一鍵生成 20 句 A/B 對話與逐句解析";
     }
+  }
+
+  function updateDialogPhase(text) {
+    state.dialogPlayer.phaseText = text;
+    const phaseBadge = $("dialogPhaseBadge");
+    if (phaseBadge) phaseBadge.textContent = text;
+    updateMiniPlayerBar();
+  }
+
+  function buildPairShortTip(lineA, lineB) {
+    const tips = [lineA && lineA.shortTip, lineB && lineB.shortTip].filter(Boolean);
+    if (tips.length > 0) {
+      return tips.join("。");
+    }
+    return "";
   }
 
   async function runDialogTrack() {
@@ -3383,10 +3457,15 @@
       return;
     }
 
-    const session = ++state.dialogPlayer.sessionId;
-    const line = lines[state.dialogPlayer.currentIndex];
-    if (!line) return;
+    const totalRounds = Math.ceil(lines.length / 2);
+    const roundIdx = Math.min(Math.floor(state.dialogPlayer.currentIndex / 2), totalRounds - 1);
+    state.dialogPlayer.currentIndex = roundIdx * 2;
 
+    const lineA = lines[roundIdx * 2];
+    const lineB = lines[roundIdx * 2 + 1];
+    if (!lineA) return;
+
+    const session = ++state.dialogPlayer.sessionId;
     state.dialogPlayer.status = "playing";
     renderDialogSection();
 
@@ -3395,38 +3474,69 @@
     };
 
     const mode = state.dialogPlayer.mode;
-    const rate = state.dialogPlayer.rate;
+    const enRate = state.settings.enRate || 0.95;
+    const zhRate = state.settings.zhRate || 1.1;
 
-    // 1. 英文原句
-    await speakText(line.en, "en-US", rate);
-    if (!isAlive()) return;
+    const speakPairEnglish = async function (passNum) {
+      updateDialogPhase("英文對話第 " + passNum + " 遍");
+      await speakText(lineA.en, "en-US", { rate: enRate, pitch: 1.06 });
+      if (!isAlive()) return false;
+      if (lineB) {
+        if (!(await delayDialogWithSession(320, session))) return false;
+        await speakText(lineB.en, "en-US", {
+          rate: Math.max(0.7, enRate * 0.98),
+          pitch: 0.94
+        });
+        if (!isAlive()) return false;
+      }
+      return true;
+    };
 
-    if (mode !== "en") {
-      if (!(await delayDialogWithSession(450, session))) return;
-      // 2. 中文翻譯
-      await speakText(line.zh, "zh-TW", rate);
-      if (!isAlive()) return;
+    // 1. 英文對話第 1 遍 (A問 -> B答)
+    if (!(await speakPairEnglish(1))) return;
+
+    // 2. 英文對話第 2 遍 (除快速連貫模式外，皆完整對話英文兩次)
+    if (mode !== "fast") {
+      if (!(await delayDialogWithSession(680, session))) return;
+      if (!(await speakPairEnglish(2))) return;
     }
 
-    if (mode === "deep" && line.analysis) {
-      if (!(await delayDialogWithSession(500, session))) return;
-      // 3. 逐句問答深度解析
-      await speakText(line.analysis, "zh-TW", rate);
+    // 3. 中文意思翻譯 (A中文 -> B中文)
+    if (mode !== "en") {
+      if (!(await delayDialogWithSession(480, session))) return;
+      updateDialogPhase("中文意思翻譯");
+      await speakText(lineA.zh, "zh-TW", { rate: zhRate, pitch: 1.04 });
       if (!isAlive()) return;
+      if (lineB) {
+        if (!(await delayDialogWithSession(300, session))) return;
+        await speakText(lineB.zh, "zh-TW", { rate: zhRate, pitch: 0.96 });
+        if (!isAlive()) return;
+      }
+
+      // 4. 極簡解析語音（25~35字精煉重點）
+      if (state.dialogPlayer.shortTipEnabled) {
+        const pairTip = buildPairShortTip(lineA, lineB);
+        if (pairTip) {
+          if (!(await delayDialogWithSession(420, session))) return;
+          updateDialogPhase("極簡重點解析");
+          await speakText(pairTip, "zh-TW", { rate: zhRate, pitch: 1.0 });
+          if (!isAlive()) return;
+        }
+      }
     }
 
     if (!(await delayDialogWithSession(state.dialogPlayer.pauseMs, session))) return;
 
-    if (state.dialogPlayer.currentIndex + 1 < lines.length) {
-      state.dialogPlayer.currentIndex += 1;
+    if (roundIdx + 1 < totalRounds) {
+      state.dialogPlayer.currentIndex = (roundIdx + 1) * 2;
       runDialogTrack();
     } else if (state.dialogPlayer.loop) {
       state.dialogPlayer.currentIndex = 0;
-      showToast("20 句對話播報完畢，自動回到第 1 句重複循環 🔁", "success");
+      showToast("全部 " + totalRounds + " 組對話播報完畢，自動回到第 1 句循環 🔁", "success");
       runDialogTrack();
     } else {
       stopDialogPlayer();
-      showToast("20 句 A/B 情境對話已全部播放完畢！🎉", "success");
+      showToast("20 句 A/B 配對對話已全部播放完畢！🎉", "success");
     }
   }
 
@@ -3448,6 +3558,7 @@
     state.dialogPlayer.sessionId += 1;
     state.dialogPlayer.status = "idle";
     state.dialogPlayer.currentIndex = 0;
+    state.dialogPlayer.phaseText = "待命中";
     clearDialogTimer();
     stopAllSpeech();
     releaseWakeLock();
@@ -3458,7 +3569,10 @@
     const active = getActiveScenario();
     const lines = active && active.dialog ? active.dialog.lines : [];
     if (!lines.length) return;
-    state.dialogPlayer.currentIndex = (state.dialogPlayer.currentIndex - 1 + lines.length) % lines.length;
+    const totalRounds = Math.ceil(lines.length / 2);
+    const curRound = Math.floor(state.dialogPlayer.currentIndex / 2);
+    const prevRound = (curRound - 1 + totalRounds) % totalRounds;
+    state.dialogPlayer.currentIndex = prevRound * 2;
     if (state.dialogPlayer.status === "playing") {
       runDialogTrack();
     } else {
@@ -3470,7 +3584,10 @@
     const active = getActiveScenario();
     const lines = active && active.dialog ? active.dialog.lines : [];
     if (!lines.length) return;
-    state.dialogPlayer.currentIndex = (state.dialogPlayer.currentIndex + 1) % lines.length;
+    const totalRounds = Math.ceil(lines.length / 2);
+    const curRound = Math.floor(state.dialogPlayer.currentIndex / 2);
+    const nextRound = (curRound + 1) % totalRounds;
+    state.dialogPlayer.currentIndex = nextRound * 2;
     if (state.dialogPlayer.status === "playing") {
       runDialogTrack();
     } else {
@@ -3687,6 +3804,42 @@
       switchHearingConsoleTab("dialog");
     });
 
+    // v006 High-Naturalness Voice Engine & Independent EN/ZH Rate Controls
+    $("consoleEnVoiceSelect").addEventListener("change", function (ev) {
+      state.settings.enVoiceUri = ev.target.value;
+      if ($("enVoiceSelect")) $("enVoiceSelect").value = ev.target.value;
+      saveSettings();
+    });
+    $("consoleZhVoiceSelect").addEventListener("change", function (ev) {
+      state.settings.zhVoiceUri = ev.target.value;
+      if ($("zhVoiceSelect")) $("zhVoiceSelect").value = ev.target.value;
+      saveSettings();
+    });
+    $("testEnVoiceBtn").addEventListener("click", function () {
+      speakQuick("Hi there! Let's practice natural English conversation together.", "en-US");
+    });
+    $("testZhVoiceBtn").addEventListener("click", function () {
+      speakQuick("你好！我們一起用最自然的語調練習日常英語對話吧。", "zh-TW");
+    });
+
+    $("enRateRange").value = String(state.settings.enRate || 0.95);
+    $("enRateValue").textContent = (state.settings.enRate || 0.95).toFixed(2) + "x";
+    $("enRateRange").addEventListener("input", function (ev) {
+      const val = parseFloat(ev.target.value);
+      state.settings.enRate = val;
+      $("enRateValue").textContent = val.toFixed(2) + "x";
+      saveSettings();
+    });
+
+    $("zhRateRange").value = String(state.settings.zhRate || 1.1);
+    $("zhRateValue").textContent = (state.settings.zhRate || 1.1).toFixed(2) + "x";
+    $("zhRateRange").addEventListener("input", function (ev) {
+      const val = parseFloat(ev.target.value);
+      state.settings.zhRate = val;
+      $("zhRateValue").textContent = val.toFixed(2) + "x";
+      saveSettings();
+    });
+
     $("altWordRepeat").addEventListener("change", function (ev) {
       state.altLoop.wordRepeat = parseInt(ev.target.value, 10);
     });
@@ -3707,11 +3860,6 @@
     });
     $("altPauseSelect").addEventListener("change", function (ev) {
       state.altLoop.pauseMs = parseInt(ev.target.value, 10) || 1000;
-    });
-    $("altRateRange").addEventListener("input", function (ev) {
-      const val = parseFloat(ev.target.value);
-      state.altLoop.rate = val;
-      $("altRateValue").textContent = val.toFixed(2) + "x";
     });
     $("altLoopAllCheck").addEventListener("change", function (ev) {
       state.altLoop.loopAll = ev.target.checked;
@@ -3735,10 +3883,8 @@
     $("dialogPauseSelect").addEventListener("change", function (ev) {
       state.dialogPlayer.pauseMs = parseInt(ev.target.value, 10) || 1000;
     });
-    $("dialogRateRange").addEventListener("input", function (ev) {
-      const val = parseFloat(ev.target.value);
-      state.dialogPlayer.rate = val;
-      $("dialogRateValue").textContent = val.toFixed(2) + "x";
+    $("dialogShortTipCheck").addEventListener("change", function (ev) {
+      state.dialogPlayer.shortTipEnabled = ev.target.checked;
     });
     $("dialogLoopCheck").addEventListener("change", function (ev) {
       state.dialogPlayer.loop = ev.target.checked;
@@ -3848,6 +3994,7 @@
       state.settings.geminiModel = $("geminiModelSelect").value;
       state.settings.enVoiceUri = $("enVoiceSelect").value;
       state.settings.zhVoiceUri = $("zhVoiceSelect").value;
+      populateVoiceSelects();
       saveSettings();
       closeModal("settingsModal");
       showToast("語音、雲端同步與 API 設定已儲存", "success");
@@ -3885,6 +4032,17 @@
 
   function renderAll() {
     updateAiModeBadge();
+    populateVoiceSelects();
+    if ($("enRateRange")) {
+      const er = state.settings.enRate || 0.95;
+      $("enRateRange").value = String(er);
+      $("enRateValue").textContent = er.toFixed(2) + "x";
+    }
+    if ($("zhRateRange")) {
+      const zr = state.settings.zhRate || 1.1;
+      $("zhRateRange").value = String(zr);
+      $("zhRateValue").textContent = zr.toFixed(2) + "x";
+    }
     renderScenarioBar();
     renderChatPromptChips();
     renderChatMessages();

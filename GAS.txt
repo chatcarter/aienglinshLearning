@@ -1,0 +1,585 @@
+/**
+ * AI 英文生活學習與情境對話助手 - GAS 雲端資料庫與 Gemini AI 中繼後端 (v006 完整版)
+ * 功能：
+ * 1. 跨設備同步 Google Sheets（Scenarios / Cards / Dialogs 三表整合）
+ * 2. 多模態場景辨識（支援 10/20/30/50 組分層字卡與例句生成）
+ * 3. 類 Gemini 持續情境討論與定案生成（scenarioDiscuss + chatHistory）
+ * 4. 20 句 A/B 情境對話生成（含完整深度解析 + 25~35字極簡語音重點 shortTip）
+ * 5. YouTube 字幕解析與雙語互動對話中繼
+ */
+
+const SHEET_SCENARIOS = 'Scenarios';
+const SHEET_CARDS = 'Cards';
+const SHEET_DIALOGS = 'Dialogs';
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
+function doGet(e) {
+  try {
+    ensureSheets_();
+    const action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'getAll';
+    if (action === 'ping') {
+      return jsonResponse_({
+        ok: true,
+        message: 'GAS backend online v006',
+        hasKey: Boolean(getGeminiKey_())
+      });
+    }
+    if (action === 'getAll') {
+      return jsonResponse_({ ok: true, scenarios: readAllScenarios_() });
+    }
+    return jsonResponse_({ ok: false, error: 'Unknown GET action: ' + action });
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    ensureSheets_();
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(raw);
+    const action = body.action || '';
+
+    if (action === 'saveScenario') {
+      const saved = saveScenarioToSheet_(body.scenario);
+      return jsonResponse_({ ok: true, scenario: saved });
+    }
+    if (action === 'deleteScenario') {
+      deleteScenarioFromSheet_(body.scenarioId || body.id);
+      return jsonResponse_({ ok: true });
+    }
+    if (action === 'toggleStar') {
+      toggleCardStar_(body.cardId, body.starred);
+      return jsonResponse_({ ok: true });
+    }
+    if (action === 'analyzeScene') {
+      const result = analyzeSceneWithGemini_(
+        body.images || [],
+        body.sceneNote || '',
+        body.sceneTitle || '',
+        body.focusTag || '',
+        body.targetCount || 20
+      );
+      return jsonResponse_({ ok: true, scenario: result });
+    }
+    if (action === 'analyzeYoutube') {
+      const result = analyzeYoutubeWithGemini_(
+        body.url || '',
+        body.transcript || '',
+        body.sceneTitle || ''
+      );
+      return jsonResponse_({ ok: true, scenario: result });
+    }
+    if (action === 'scenarioDiscuss') {
+      const discussRes = discussScenarioWithGemini_(
+        body.messages || [],
+        body.existingScenario || null,
+        Boolean(body.finalize)
+      );
+      return jsonResponse_({ ok: true, result: discussRes });
+    }
+    if (action === 'generateDialog') {
+      const dialogRes = generateDialogWithGemini_(body.scenario || null);
+      return jsonResponse_({ ok: true, dialog: dialogRes });
+    }
+    if (action === 'chat') {
+      const reply = chatWithGemini_(body.message || '', body.scenario || null);
+      return jsonResponse_({ ok: true, reply: reply });
+    }
+
+    return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: String(err) });
+  }
+}
+
+function getGeminiKey_() {
+  return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '';
+}
+
+function ensureSheets_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  let sSheet = ss.getSheetByName(SHEET_SCENARIOS);
+  if (!sSheet) {
+    sSheet = ss.insertSheet(SHEET_SCENARIOS);
+    sSheet.appendRow(['scenarioId', 'title', 'sourceType', 'createdAt', 'cardCount', 'chatHistoryJson']);
+    sSheet.setFrozenRows(1);
+  } else if (sSheet.getLastColumn() < 6) {
+    sSheet.getRange(1, 6).setValue('chatHistoryJson');
+  }
+
+  let cSheet = ss.getSheetByName(SHEET_CARDS);
+  if (!cSheet) {
+    cSheet = ss.insertSheet(SHEET_CARDS);
+    cSheet.appendRow(['cardId', 'scenarioId', 'word', 'phonetic', 'meaning', 'example', 'exampleZh', 'note', 'starred']);
+    cSheet.setFrozenRows(1);
+  }
+
+  let dSheet = ss.getSheetByName(SHEET_DIALOGS);
+  if (!dSheet) {
+    dSheet = ss.insertSheet(SHEET_DIALOGS);
+    dSheet.appendRow(['scenarioId', 'title', 'summary', 'dialogJson', 'updatedAt']);
+    dSheet.setFrozenRows(1);
+  }
+}
+
+function readAllScenarios_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sSheet = ss.getSheetByName(SHEET_SCENARIOS);
+  const cSheet = ss.getSheetByName(SHEET_CARDS);
+  const dSheet = ss.getSheetByName(SHEET_DIALOGS);
+
+  const sRows = sSheet.getDataRange().getValues();
+  const cRows = cSheet.getDataRange().getValues();
+  const dRows = dSheet ? dSheet.getDataRange().getValues() : [];
+
+  const cardsByScenario = {};
+  for (let i = 1; i < cRows.length; i++) {
+    const r = cRows[i];
+    if (!r[0] || !r[1]) continue;
+    const sid = String(r[1]);
+    if (!cardsByScenario[sid]) cardsByScenario[sid] = [];
+    cardsByScenario[sid].push({
+      id: String(r[0]),
+      word: String(r[2] || ''),
+      phonetic: String(r[3] || ''),
+      meaning: String(r[4] || ''),
+      example: String(r[5] || ''),
+      exampleZh: String(r[6] || ''),
+      note: String(r[7] || ''),
+      starred: r[8] === true || String(r[8]).toUpperCase() === 'TRUE'
+    });
+  }
+
+  const dialogsByScenario = {};
+  for (let i = 1; i < dRows.length; i++) {
+    const r = dRows[i];
+    if (!r[0] || !r[3]) continue;
+    const sid = String(r[0]);
+    try {
+      const parsed = JSON.parse(String(r[3]));
+      dialogsByScenario[sid] = {
+        title: String(r[1] || (parsed && parsed.title) || '20 句 A/B 情境對話'),
+        summary: String(r[2] || (parsed && parsed.summary) || ''),
+        lines: Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.lines) ? parsed.lines : [])
+      };
+    } catch (e) {}
+  }
+
+  const list = [];
+  for (let i = 1; i < sRows.length; i++) {
+    const r = sRows[i];
+    if (!r[0]) continue;
+    const sid = String(r[0]);
+    const cards = cardsByScenario[sid] || [];
+    let chatHistory = [];
+    if (r[5]) {
+      try {
+        chatHistory = JSON.parse(String(r[5]));
+      } catch (e) {
+        chatHistory = [];
+      }
+    }
+    list.push({
+      id: sid,
+      title: String(r[1] || '未命名情境'),
+      source: String(r[2] || 'cloud'),
+      createdAt: String(r[3] || ''),
+      cards: cards,
+      chatHistory: Array.isArray(chatHistory) ? chatHistory : [],
+      dialog: dialogsByScenario[sid] || null
+    });
+  }
+  return list;
+}
+
+function saveScenarioToSheet_(scenario) {
+  if (!scenario || !scenario.title) throw new Error('缺少情境標題');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sSheet = ss.getSheetByName(SHEET_SCENARIOS);
+  const cSheet = ss.getSheetByName(SHEET_CARDS);
+
+  const sid = scenario.id || ('sc_' + Date.now());
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy/MM/dd HH:mm');
+  const cards = Array.isArray(scenario.cards) ? scenario.cards : [];
+  const chatHistory = Array.isArray(scenario.chatHistory) ? scenario.chatHistory : [];
+  const chatJsonStr = chatHistory.length > 0 ? JSON.stringify(chatHistory).slice(0, 45000) : '';
+
+  deleteScenarioFromSheet_(sid, Boolean(scenario.dialog));
+
+  sSheet.appendRow([sid, scenario.title, scenario.source || 'custom', scenario.createdAt || nowStr, cards.length, chatJsonStr]);
+
+  if (cards.length > 0) {
+    const rows = cards.map(function (c, idx) {
+      return [
+        c.id || (sid + '_c' + (idx + 1)),
+        sid,
+        c.word || '',
+        c.phonetic || '',
+        c.meaning || '',
+        c.example || '',
+        c.exampleZh || '',
+        c.note || '',
+        Boolean(c.starred)
+      ];
+    });
+    cSheet.getRange(cSheet.getLastRow() + 1, 1, rows.length, 9).setValues(rows);
+  }
+
+  if (scenario.dialog && Array.isArray(scenario.dialog.lines) && scenario.dialog.lines.length > 0) {
+    saveDialogToSheet_(sid, scenario.dialog);
+  }
+
+  return {
+    id: sid,
+    title: scenario.title,
+    source: scenario.source || 'custom',
+    createdAt: scenario.createdAt || nowStr,
+    cards: cards,
+    chatHistory: chatHistory,
+    dialog: scenario.dialog || null
+  };
+}
+
+function saveDialogToSheet_(scenarioId, dialogObj) {
+  if (!scenarioId || !dialogObj) return null;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const dSheet = ss.getSheetByName(SHEET_DIALOGS);
+  const sid = String(scenarioId);
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy/MM/dd HH:mm');
+
+  const dRows = dSheet.getDataRange().getValues();
+  for (let i = dRows.length - 1; i >= 1; i--) {
+    if (String(dRows[i][0]) === sid) dSheet.deleteRow(i + 1);
+  }
+
+  const lines = Array.isArray(dialogObj.lines) ? dialogObj.lines : [];
+  const title = dialogObj.title || '20 句 A/B 情境對話與逐句解析';
+  const summary = dialogObj.summary || ('共 ' + lines.length + ' 句雙人對話');
+  const jsonStr = JSON.stringify({ title: title, summary: summary, lines: lines }).slice(0, 48000);
+
+  dSheet.appendRow([sid, title, summary, jsonStr, nowStr]);
+  return { title: title, summary: summary, lines: lines };
+}
+
+function deleteScenarioFromSheet_(scenarioId, keepDialog) {
+  if (!scenarioId) return;
+  const sid = String(scenarioId);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sSheet = ss.getSheetByName(SHEET_SCENARIOS);
+  const cSheet = ss.getSheetByName(SHEET_CARDS);
+  const dSheet = ss.getSheetByName(SHEET_DIALOGS);
+
+  const sRows = sSheet.getDataRange().getValues();
+  for (let i = sRows.length - 1; i >= 1; i--) {
+    if (String(sRows[i][0]) === sid) sSheet.deleteRow(i + 1);
+  }
+  const cRows = cSheet.getDataRange().getValues();
+  for (let i = cRows.length - 1; i >= 1; i--) {
+    if (String(cRows[i][1]) === sid) cSheet.deleteRow(i + 1);
+  }
+  if (!keepDialog && dSheet) {
+    const dRows = dSheet.getDataRange().getValues();
+    for (let i = dRows.length - 1; i >= 1; i--) {
+      if (String(dRows[i][0]) === sid) dSheet.deleteRow(i + 1);
+    }
+  }
+}
+
+function toggleCardStar_(cardId, starred) {
+  if (!cardId) return;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const cSheet = ss.getSheetByName(SHEET_CARDS);
+  const cRows = cSheet.getDataRange().getValues();
+  for (let i = 1; i < cRows.length; i++) {
+    if (String(cRows[i][0]) === String(cardId)) {
+      cSheet.getRange(i + 1, 9).setValue(Boolean(starred));
+      break;
+    }
+  }
+}
+
+function callGeminiApi_(parts, expectJson) {
+  const apiKey = getGeminiKey_();
+  if (!apiKey) throw new Error('尚未在 GAS 指令碼屬性設定 GEMINI_API_KEY');
+
+  let lastError = '';
+  for (let m = 0; m < GEMINI_MODELS.length; m++) {
+    const modelName = GEMINI_MODELS[m];
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
+    const payload = {
+      contents: [{ parts: parts }],
+      generationConfig: {
+        temperature: 0.4
+      }
+    };
+    if (expectJson) {
+      payload.generationConfig.responseMimeType = 'application/json';
+    }
+
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+
+    const code = res.getResponseCode();
+    const rawText = res.getContentText();
+    if (code === 200) {
+      const json = JSON.parse(rawText);
+      const text = json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts
+        ? json.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('')
+        : '';
+      if (text) return cleanJsonText_(text, expectJson);
+      lastError = modelName + ' 回傳空白內容';
+    } else {
+      let msg = rawText;
+      try {
+        const errJson = JSON.parse(rawText);
+        if (errJson.error && errJson.error.message) msg = errJson.error.message;
+      } catch (e) {}
+      lastError = modelName + ' (' + code + '): ' + msg;
+    }
+  }
+  throw new Error('Gemini 呼叫失敗：' + lastError);
+}
+
+function cleanJsonText_(text, expectJson) {
+  if (!expectJson) return text;
+  return String(text)
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+}
+
+function analyzeSceneWithGemini_(images, sceneNote, sceneTitle, focusTag, targetCount) {
+  if (!images || images.length === 0) throw new Error('未收到任何場景影像，請先拍照或錄影');
+  const count = Math.min(50, Math.max(8, Number(targetCount) || 20));
+
+  const prompt = [
+    '你是一位專為台灣國小基礎程度學習者與5歲兒童親子共學設計的英文老師。',
+    '請仔細辨識這組「場景拍攝」的照片，並依照以下三層結構，產出剛好 ' + count + ' 組最實用的英文單字或短語與生活例句：',
+    '1. 畫面直覺詞（直接出現在鏡頭畫面中的物件、顏色、動作）',
+    '2. 場景延伸詞（在這個環境或活動中常會用到的關聯詞彙）',
+    '3. 生活實用短句（家長與孩子或日常開口立即用得到的短語/句型）',
+    focusTag ? ('本次學習焦點方向：' + focusTag) : '',
+    sceneNote ? ('使用者口述／文字補充需求：' + sceneNote) : '',
+    '請嚴格回傳合法 JSON 物件（不要包含 Markdown ```json 標記），格式如下：',
+    '{"title":"情境名稱(繁體中文，簡短好懂)","summary":"一句話說明從畫面辨識出的場景內容","cards":[{"word":"英文單字或短語","phonetic":"KK音標或自然發音提示","meaning":"繁體中文意思","example":"簡單實用的英文生活例句","exampleZh":"例句繁體中文翻譯","note":"簡單文法、拼字或親子互動提示"}]}'
+  ].filter(Boolean).join('\n');
+
+  const parts = [{ text: prompt }];
+  let validImageCount = 0;
+  images.slice(0, 10).forEach(function (dataUrl) {
+    const match = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (match && match[2]) {
+      validImageCount++;
+      parts.push({
+        inlineData: {
+          mimeType: match[1],
+          data: match[2]
+        }
+      });
+    }
+  });
+
+  if (validImageCount === 0) {
+    throw new Error('影像格式解析失敗（收到 0 張有效 Base64 圖片）');
+  }
+
+  const rawText = callGeminiApi_(parts, true);
+  const parsed = JSON.parse(rawText);
+  const initChat = [
+    { role: 'user', text: '📷 [場景拍攝辨識] ' + (focusTag ? ('[' + focusTag + '] ') : '') + (sceneNote || '自動辨識拍攝畫面單字與例句') + '（目標 ' + count + ' 組）' },
+    { role: 'ai', text: '已為您辨識場景：' + (parsed.summary || parsed.title || '完成整理') + '，共生成 ' + (parsed.cards ? parsed.cards.length : 0) + ' 張雙語字卡。' }
+  ];
+
+  const finalScenario = {
+    id: 'scene_' + Date.now(),
+    title: sceneTitle || parsed.title || '📷 場景拍攝學習包',
+    source: 'camera',
+    chatHistory: initChat,
+    cards: (parsed.cards || []).map(function (c, i) {
+      return {
+        id: 'c_' + Date.now() + '_' + i,
+        word: c.word || '',
+        phonetic: c.phonetic || '',
+        meaning: c.meaning || '',
+        example: c.example || '',
+        exampleZh: c.exampleZh || '',
+        note: c.note || '',
+        starred: false
+      };
+    })
+  };
+  return saveScenarioToSheet_(finalScenario);
+}
+
+function generateDialogWithGemini_(scenario) {
+  if (!scenario || !scenario.title) throw new Error('缺少目標學習情境資料');
+  const cardsText = Array.isArray(scenario.cards)
+    ? scenario.cards.slice(0, 25).map(function (c) {
+        return '- ' + c.word + ' (' + (c.meaning || '') + ')';
+      }).join('\n')
+    : '';
+
+  const prompt = [
+    '你是一位英語聽力與口說教練，請針對以下學習情境設計一段完整的「20 句 A/B 雙人生活對話」（A 問、B 答各 10 句，共 10 個問答回合，嚴格交錯 A, B, A, B...）。',
+    '目標情境名稱：「' + scenario.title + '」',
+    cardsText ? ('優先融入的核心單字／短語：\n' + cardsText) : '',
+    '每句必須包含以下欄位：',
+    '- speaker: "A" 或 "B"',
+    '- en: 自然道地的英文口說短句（適合台灣基礎學習者與耳機跟讀）',
+    '- zh: 繁體中文翻譯',
+    '- shortTip: 【極簡語音重點，嚴格控制在 25~35 個中文字以內】，只講核心單字意思與何時這樣說，不可冗長說教（例：「menu是菜單；禮貌點餐時說Could I have，也可換成Can I get。」）',
+    '- analysis: 完整閱讀解析（說明問了什麼／答了什麼、為何在這個情境這樣說、以及可替換的說法）',
+    '請嚴格回傳合法 JSON 物件：',
+    '{"title":"20 句 A/B 情境對話標題","summary":"一句話對話情境簡介","lines":[{"speaker":"A","en":"...","zh":"...","shortTip":"...","analysis":"..."}]}'
+  ].filter(Boolean).join('\n');
+
+  const rawText = callGeminiApi_([{ text: prompt }], true);
+  const parsed = JSON.parse(rawText);
+  const lines = Array.isArray(parsed.lines) ? parsed.lines : [];
+  if (lines.length === 0) throw new Error('Gemini 未生成有效對話句數');
+
+  const dialogObj = {
+    title: parsed.title || (scenario.title + ' · 20 句 A/B 對話'),
+    summary: parsed.summary || ('共 ' + lines.length + ' 句問答對話與解析'),
+    lines: lines.map(function (l, idx) {
+      return {
+        speaker: (String(l.speaker || '').toUpperCase().indexOf('B') === 0 || idx % 2 === 1) ? 'B' : 'A',
+        en: String(l.en || '').trim(),
+        zh: String(l.zh || '').trim(),
+        shortTip: String(l.shortTip || '').trim(),
+        analysis: String(l.analysis || '').trim()
+      };
+    })
+  };
+
+  if (scenario.id) {
+    saveDialogToSheet_(scenario.id, dialogObj);
+  }
+  return dialogObj;
+}
+
+function discussScenarioWithGemini_(messages, existingScenario, finalize) {
+  const historyText = (messages || []).map(function (m) {
+    return (m.role === 'user' ? '使用者：' : 'AI 顧問：') + m.text;
+  }).join('\n');
+
+  const existingCardsText = (existingScenario && Array.isArray(existingScenario.cards) && existingScenario.cards.length > 0)
+    ? existingScenario.cards.map(function (c) { return '- ' + c.word + ' (' + c.meaning + ')'; }).join('\n')
+    : '（目前尚未生成字卡）';
+
+  const systemGuide = [
+    '你是一位親切專業的英語學習規劃顧問，協助台灣國小基礎英文程度的家長與5歲小朋友設計生活英語學習情境。',
+    '【協作規則】：',
+    '1. 若 finalize = false：請用繁體中文親切回應、提出具體單字與句型草案供確認，並詢問是否還有要補充的條件。',
+    '2. 若 finalize = true：請根據完整對話共識產出完整且結構化的雙語字卡陣列。',
+    existingScenario ? ('目前既有情境名稱：「' + existingScenario.title + '」\n現有單字清單：\n' + existingCardsText) : '',
+    '【對話紀錄】：\n' + historyText,
+    '請嚴格回傳 JSON 物件：',
+    '{"reply":"給使用者的繁體中文討論回覆與建議摘要","readyToGenerate":true,"suggestedTitle":"建議情境名稱(繁體中文)","cards":' + (finalize ? '[{"word":"英文單字或短語","phonetic":"音標","meaning":"繁體中文意思","example":"簡單生活英文例句","exampleZh":"例句中文翻譯","note":"簡單用法提示"}]' : '[]') + '}'
+  ].filter(Boolean).join('\n');
+
+  const rawText = callGeminiApi_([{ text: systemGuide }], true);
+  const parsed = JSON.parse(rawText);
+
+  if (finalize) {
+    const sid = (existingScenario && existingScenario.id) ? existingScenario.id : ('ai_' + Date.now());
+    const updatedMessages = (messages || []).concat([
+      { role: 'ai', text: parsed.reply || '已根據我們的討論共識完成字卡生成與同步！' }
+    ]);
+    const finalScenario = {
+      id: sid,
+      title: parsed.suggestedTitle || (existingScenario && existingScenario.title) || '💬 AI 共創學習情境',
+      source: (existingScenario && existingScenario.source) ? existingScenario.source : 'ai_chat',
+      createdAt: (existingScenario && existingScenario.createdAt) ? existingScenario.createdAt : '',
+      chatHistory: updatedMessages,
+      cards: (parsed.cards || []).map(function (c, i) {
+        return {
+          id: sid + '_c' + (i + 1) + '_' + (Date.now() % 10000),
+          word: c.word || '',
+          phonetic: c.phonetic || '',
+          meaning: c.meaning || '',
+          example: c.example || '',
+          exampleZh: c.exampleZh || '',
+          note: c.note || '',
+          starred: false
+        };
+      })
+    };
+    const saved = saveScenarioToSheet_(finalScenario);
+    return {
+      reply: parsed.reply || '已完成字卡定案並同步至雲端！',
+      scenario: saved
+    };
+  }
+
+  return {
+    reply: parsed.reply || '收到！請問還有需要補充的單字或情境條件嗎？',
+    suggestedTitle: parsed.suggestedTitle || '',
+    readyToGenerate: Boolean(parsed.readyToGenerate)
+  };
+}
+
+function analyzeYoutubeWithGemini_(ytUrl, transcript, sceneTitle) {
+  const prompt = [
+    '你是一位專為台灣基礎英文學習者設計的老師。請根據以下提供的 YouTube 教學影片連結與字幕／內容文稿，整理出 10 到 20 個核心單字與生活例句。',
+    ytUrl ? ('影片連結：' + ytUrl) : '',
+    transcript ? ('影片內容或字幕：\n' + transcript) : '（未提供字幕，請依影片主題或常見基礎英語教學整理）',
+    '請嚴格以 JSON 格式回傳，結構如下：',
+    '{"title":"影片學習主題(繁體中文)","cards":[{"word":"英文單字或短語","phonetic":"音標","meaning":"繁體中文意思","example":"簡單英文例句","exampleZh":"例句繁體中文翻譯","note":"重點解析"}]}'
+  ].join('\n');
+
+  const rawText = callGeminiApi_([{ text: prompt }], true);
+  const parsed = JSON.parse(rawText);
+  const finalScenario = {
+    id: 'yt_' + Date.now(),
+    title: sceneTitle || parsed.title || '🎬 YouTube 學習包',
+    source: 'youtube',
+    chatHistory: [
+      { role: 'user', text: '🎬 [YouTube 匯入] ' + (ytUrl || sceneTitle || '影片字幕整理') },
+      { role: 'ai', text: '已從影片內容為您整理出 ' + (parsed.cards ? parsed.cards.length : 0) + ' 張學習字卡。' }
+    ],
+    cards: (parsed.cards || []).map(function (c, i) {
+      return {
+        id: 'c_' + Date.now() + '_' + i,
+        word: c.word || '',
+        phonetic: c.phonetic || '',
+        meaning: c.meaning || '',
+        example: c.example || '',
+        exampleZh: c.exampleZh || '',
+        note: c.note || '',
+        starred: false
+      };
+    })
+  };
+  return saveScenarioToSheet_(finalScenario);
+}
+
+function chatWithGemini_(userMessage, scenario) {
+  const contextWords = (scenario && Array.isArray(scenario.cards))
+    ? scenario.cards.slice(0, 12).map(function (c) { return c.word + '(' + c.meaning + ')'; }).join('、')
+    : '';
+
+  const prompt = [
+    '你是一位親切且耐心的英語對話夥伴，對象是英文程度約台灣國小基礎、正在練習日常口說的學習者（有時會與5歲小朋友一起共學）。',
+    scenario ? ('目前學習情境：「' + scenario.title + '」，參考單字：' + contextWords) : '',
+    '使用者說：「' + userMessage + '」',
+    '請用簡單易懂的英文回應，並嚴格回傳以下 JSON 結構：',
+    '{"enReply":"簡短自然的英文回應","zhReply":"英文回應的繁體中文翻譯","exampleEn":"一句相關的延伸生活英文例句","exampleZh":"延伸例句的繁體中文翻譯","vocabNotes":[{"word":"單字","meaning":"中文意思","tip":"簡單用法或發音提示"}]}'
+  ].join('\n');
+
+  const rawText = callGeminiApi_([{ text: prompt }], true);
+  return JSON.parse(rawText);
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
