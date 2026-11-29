@@ -7,9 +7,11 @@
   "use strict";
 
   const APP_META = {
-    version: "第007版",
-    updatedAt: "2026/11/29 16:51"
+    version: "第008版",
+    updatedAt: "2026/11/29 16:58"
   };
+
+  const FORCE_UPDATE_CHECK_KEY = "ai_eng_force_update_check_v1";
 
   const DEFAULT_GAS_URL =
     "https://script.google.com/macros/s/AKfycbw4IRI_oqMIJKa7OL9Xa69S-CvlxqsTolJAVR3DK__gknjyN2tiaruYM0JTAxfAnSKK/exec";
@@ -56,6 +58,7 @@
     repeatSessionId: 0,
     repeatTimerId: null,
     isRepeating: false,
+    isForceUpdating: false,
     playToken: 0,
 
     // Headphone carousel player state
@@ -4975,6 +4978,11 @@
       showToast("已恢復為出廠預設資料", "success");
     });
 
+    const watermark = $("versionWatermark");
+    if (watermark) {
+      watermark.addEventListener("click", triggerDeepForceUpdate);
+    }
+
     // Close modals when clicking backdrop (camera modal must stop tracks!)
     document.querySelectorAll(".modal-backdrop").forEach(function (backdrop) {
       backdrop.addEventListener("click", function (ev) {
@@ -5015,6 +5023,123 @@
     const watermark = $("versionWatermark");
     if (watermark) {
       watermark.textContent = APP_META.version + " " + APP_META.updatedAt;
+      watermark.title = "點擊執行深層強制更新（清除快取並重新載入最新版）";
+    }
+  }
+
+  function checkForceUpdateResult() {
+    let raw = "";
+    try {
+      raw = window.sessionStorage ? window.sessionStorage.getItem(FORCE_UPDATE_CHECK_KEY) || "" : "";
+      if (window.sessionStorage) window.sessionStorage.removeItem(FORCE_UPDATE_CHECK_KEY);
+    } catch (_) {}
+    if (!raw) {
+      try {
+        raw = window.localStorage ? window.localStorage.getItem(FORCE_UPDATE_CHECK_KEY) || "" : "";
+        if (window.localStorage) window.localStorage.removeItem(FORCE_UPDATE_CHECK_KEY);
+      } catch (_) {}
+    } else {
+      try {
+        if (window.localStorage) window.localStorage.removeItem(FORCE_UPDATE_CHECK_KEY);
+      } catch (_) {}
+    }
+
+    // Remove cache-busting _v parameter cleanly from address bar when supported
+    try {
+      const curUrl = new URL(window.location.href);
+      if (curUrl.searchParams.has("_v")) {
+        curUrl.searchParams.delete("_v");
+        window.history.replaceState(null, "", curUrl.toString());
+      }
+    } catch (_) {}
+
+    if (!raw) return;
+    const record = safeJsonParse(raw, null);
+    if (!record || !record.prevVersion) return;
+
+    const isSameVersion =
+      record.prevVersion === APP_META.version && record.prevUpdatedAt === APP_META.updatedAt;
+    if (isSameVersion) {
+      showToast(
+        "已是最新版本（" + APP_META.version + "），或雲端建置中，稍後可再點一次",
+        "success"
+      );
+    } else {
+      showToast(
+        "🎉 已深層更新至最新版本：" + APP_META.version + "（" + APP_META.updatedAt + "）",
+        "success"
+      );
+    }
+  }
+
+  async function triggerDeepForceUpdate() {
+    if (state.isForceUpdating) return;
+    state.isForceUpdating = true;
+
+    const watermark = $("versionWatermark");
+    if (watermark) {
+      watermark.disabled = true;
+      watermark.classList.add("is-updating");
+      watermark.textContent = "🔄 正在清除快取並檢查新版本...";
+    }
+    showToast("🔄 正在清除快取並檢查新版本...", "warn");
+
+    try {
+      // 1. Clear all Cache Storage entries on this origin (preserving localStorage data!)
+      if ("caches" in window && window.caches && typeof window.caches.keys === "function") {
+        try {
+          const cacheKeys = await window.caches.keys();
+          await Promise.all(
+            cacheKeys.map(function (key) {
+              return window.caches.delete(key);
+            })
+          );
+        } catch (_) {}
+      }
+
+      // 2. Unregister / refresh Service Workers if present
+      if (
+        "serviceWorker" in navigator &&
+        navigator.serviceWorker &&
+        typeof navigator.serviceWorker.getRegistrations === "function"
+      ) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(
+            regs.map(function (reg) {
+              return reg.unregister();
+            })
+          );
+        } catch (_) {}
+      }
+
+      // 3. Persist pre-reload version marker so post-reload check can inform the user
+      const checkPayload = JSON.stringify({
+        prevVersion: APP_META.version,
+        prevUpdatedAt: APP_META.updatedAt,
+        at: Date.now()
+      });
+      try {
+        if (window.sessionStorage) window.sessionStorage.setItem(FORCE_UPDATE_CHECK_KEY, checkPayload);
+      } catch (_) {}
+      try {
+        if (window.localStorage) window.localStorage.setItem(FORCE_UPDATE_CHECK_KEY, checkPayload);
+      } catch (_) {}
+
+      // 4. Force reload bypassing browser cache with timestamp query parameter
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("_v", String(Date.now()));
+      setTimeout(function () {
+        window.location.replace(nextUrl.toString());
+      }, 150);
+    } catch (err) {
+      state.isForceUpdating = false;
+      if (watermark) {
+        watermark.disabled = false;
+        watermark.classList.remove("is-updating");
+        renderVersionWatermark();
+      }
+      showToast("強制更新失敗：" + (err && err.message ? err.message : "請手動重新整理"), "error");
     }
   }
 
@@ -5074,6 +5199,7 @@
     }
     bindEvents();
     renderAll();
+    checkForceUpdateResult();
     syncFromCloud(false);
   }
 
