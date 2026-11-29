@@ -125,6 +125,6 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
-| `#003（第003版）` | `2026/11/29 15:12` | `PENDING_COMMIT` | 核心升級：內建 `DEFAULT_GAS_URL` 串接 Google Sheets 雙向雲端同步（CORS `text/plain` + `redirect: 'follow'`）與安全 AI 中繼（免重複填 API Key）；新增「📷 場景拍攝」多模態相機工作台（支援拍照最多 10 張、1 分鐘每 5 秒輕量抽幀、Canvas ≤1024px / JPEG ≤150KB 壓縮、零本機儲存與自動釋放鏡頭記憶體）；版本浮水印更新為 `第003版`。 |
+| `#003（第003版）` | `2026/11/29 15:12` | `560dfb6` | 核心升級：內建 `DEFAULT_GAS_URL` 串接 Google Sheets 雙向雲端同步（CORS `text/plain` + `redirect: 'follow'`）與安全 AI 中繼（免重複填 API Key）；新增「📷 場景拍攝」多模態相機工作台（支援拍照最多 10 張、1 分鐘每 5 秒輕量抽幀、Canvas ≤1024px / JPEG ≤150KB 壓縮、零本機儲存與自動釋放鏡頭記憶體）；版本浮水印更新為 `第003版`。 |
 | `#002（第002版）` | `2026/11/29 14:46` | `51082af` | 體驗優化：將版本浮水印統一固定於畫面左下角（`bottom: 12px; left: 12px;`）並由 `app.js` 同步渲染時間；鎖定行動裝置 Viewport 與 CSS／JS 防雙指縮放及雙擊放大機制，確保快速操作與字卡翻轉不跑版。 |
 | `#001（第001版）` | `2026/11/29 14:14` | `6fdc2ae` | 新專案初始化：建立 `.gitignore`、雙檔同步開發規範（`GEMINI.md`、`PROJECT_ARCHITECTURE.md`）、高對比深色 RWD 主介面（`index.html`、`style.css`）、動態情境庫（`scenarios.js`）與語音對話／字卡／耳機輪播／YouTube 匯入核心引擎（`app.js`）。 |
