@@ -8,7 +8,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第015A版";
+      var ver = params.get("ver") || "第015B版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)
@@ -820,11 +820,34 @@
                   class="text-input"
                   placeholder="https://www.youtube.com/watch?v=... 或 youtu.be/ / shorts/"
                 />
-                <button type="button" class="btn btn-cyan btn-sm" id="ytFetchCcBtn" title="抓取影片公開 CC 字幕（無額外 AI 消耗）">
+                <button type="button" class="btn btn-cyan btn-sm" id="ytFetchCcBtn" title="優先透過 GAS 抓取公開 CC 字幕，未抓到時自動以 Transcript AI 備援">
                   📥 抓 CC 字幕
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="ytOpenTranscriptAiBtn" title="自動複製目前 YouTube 網址並開啟 youtube-transcript.ai 網頁免費複製字幕">
+                  🌐 前往 Transcript AI 複製
                 </button>
               </div>
               <div class="yt-cc-status" id="ytCcStatusBanner" hidden aria-live="polite"></div>
+              <details class="yt-transcript-ai-details" id="ytTranscriptAiDetails">
+                <summary>🔑 YouTube Transcript AI Key（選填，每日免費 10 次自動備援）</summary>
+                <div class="yt-transcript-ai-body">
+                  <div class="yt-transcript-ai-row">
+                    <input
+                      type="password"
+                      id="ytTranscriptAiKeyInput"
+                      class="text-input"
+                      placeholder="貼上 youtube-transcript.ai API Key（僅安全存於本機）"
+                      autocomplete="off"
+                    />
+                    <button type="button" class="btn btn-cyan btn-sm" id="saveYtTranscriptAiKeyBtn">
+                      💾 儲存 Key
+                    </button>
+                  </div>
+                  <small class="help-text">
+                    若免費 GAS 第一層未抓到公開 CC 字幕，系統將自動使用此 Key 透過 youtube-transcript.ai 抓回純文字並清理時間軸；留空時仍可點擊上方「🌐 前往 Transcript AI 複製」免費使用。
+                  </small>
+                </div>
+              </details>
             </div>
 
             <div class="form-group">
@@ -895,21 +918,21 @@
       </section>
     </main>
 
-    <!-- App Footer (Version Watermark & Changelog v015A) -->
+    <!-- App Footer (Version Watermark & Changelog v015B) -->
     <footer class="app-footer">
       <div class="footer-inner">
         <button
           type="button"
           class="version-watermark"
           id="versionWatermark"
-          title="第015A版 2026/11/29 19:49 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
-          aria-label="第015A版，點擊執行深層強制更新"
-        >第015A版</button>
+          title="第015B版 2026/11/29 20:03 · 點擊執行深層強制更新（清除快取並重新載入最新版）"
+          aria-label="第015B版，點擊執行深層強制更新"
+        >第015B版</button>
         <button
           type="button"
           class="btn btn-outline btn-sm changelog-trigger-btn"
           id="openChangelogBtn"
-          title="查看完整版本更新日誌（第001版～第015A版）"
+          title="查看完整版本更新日誌（第001版～第015B版）"
           aria-label="開啟版本更新日誌"
         >📜 更新日誌</button>
       </div>
@@ -1038,6 +1061,20 @@
             <option value="gemini-2.5-flash">gemini-2.5-flash（快速推薦）</option>
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
           </select>
+        </div>
+
+        <div class="form-group">
+          <label for="transcriptAiKeyInput">YouTube Transcript AI Key（選填，每日免費 10 次自動備援）</label>
+          <input
+            type="password"
+            id="transcriptAiKeyInput"
+            class="text-input"
+            placeholder="貼上 youtube-transcript.ai API Key（僅存於本機 localStorage）"
+            autocomplete="off"
+          />
+          <small class="help-text">
+            當 GAS 免費抓 CC 字幕失敗時自動備援抓回純文字並清理時間軸；金鑰絕不寫死於公開程式碼。
+          </small>
         </div>
 
         <hr class="divider" />
@@ -1362,18 +1399,29 @@
     </div>
   </div>
 
-  <!-- MODAL 6: Changelog Modal (v015A, z-index: 950) -->
+  <!-- MODAL 6: Changelog Modal (v015B, z-index: 950) -->
   <div class="modal-backdrop changelog-backdrop" id="changelogModal" hidden>
     <div class="modal-dialog modal-dialog-lg changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
       <div class="modal-header sticky-header changelog-modal-header">
         <div class="modal-header-title-group">
           <h2 id="changelogModalTitle">📜 版本更新日誌</h2>
-          <span class="badge badge-cyan">第001版 ～ 第015A版</span>
+          <span class="badge badge-cyan">第001版 ～ 第015B版</span>
         </div>
         <button type="button" class="btn btn-outline btn-sm modal-close-btn" id="closeChangelogModalBtn" aria-label="關閉日誌視窗">✕</button>
       </div>
       <div class="changelog-modal-body">
         <div class="changelog-timeline">
+          <div class="changelog-card">
+            <div class="changelog-card-head">
+              <div class="changelog-badge-group">
+                <span class="changelog-badge">第015B版</span>
+                <span class="changelog-date">2026/11/29 20:03</span>
+              </div>
+            </div>
+            <div class="changelog-card-body">
+              <div class="changelog-title"><strong>整合 youtube-transcript.ai API 自動備援與一鍵開網頁複製</strong></div><ul class="changelog-items"><li>(1) 於設定視窗與 YouTube 字幕解析區塊折疊設定列同步新增「YouTube Transcript AI Key（選填，每日免費 10 次）」與「💾 儲存 Key」按鈕，金鑰安全儲存於本機 <code>localStorage</code>，絕不寫死於公開程式碼；</li><li>(2) 升級「📥 抓 CC 字幕」為雙層自動備援：第一層優先走免費 GAS <code>fetchYoutubeCaptions</code> 不扣額度，若未抓到且已填寫 API Key，第二層自動改走 <code>youtube-transcript.ai</code> 抓取純文字字幕並自動過濾 <code>[0:05]</code> 時間軸與標頭碎行，並針對 <code>429</code>（今日 10 次免費額度用完）或 <code>401</code>（金鑰無效）顯示明確提示；</li><li>(3) 新增「🌐 前往 Transcript AI 複製」快捷按鈕，點擊自動複製目前 YouTube 網址至剪貼簿並開啟 <code>youtube-transcript.ai</code>，字幕貼上框亦同步支援自動清理貼上的 <code>[0:05]</code> 時間軸格式；</li><li>(4) 頁尾版本膠囊與更新日誌更新為 <code>第015B版</code>，所有新增按鈕採彈性換行與手機最小 <code>38px</code> 觸控高度零重疊。</li></ul>
+            </div>
+          </div>
           <div class="changelog-card">
             <div class="changelog-card-head">
               <div class="changelog-badge-group">
@@ -1596,7 +1644,7 @@
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search || "");
-      var ver = params.get("ver") || "第015A版";
+      var ver = params.get("ver") || "第015B版";
       var ts = params.get("_v") || "";
       var query = ts
         ? "?_v=" + encodeURIComponent(ts) + "&ver=" + encodeURIComponent(ver)

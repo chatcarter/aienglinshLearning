@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第015A版",
-    updatedAt: "2026/11/29 19:49"
+    version: "第015B版",
+    updatedAt: "2026/11/29 20:03"
   };
 
   const SPEAK_PRESET_TOPICS = {
@@ -168,6 +168,7 @@
     gasUrl: DEFAULT_GAS_URL,
     geminiApiKey: "",
     geminiModel: "gemini-2.5-flash",
+    transcriptAiKey: "",
     enVoiceUri: "",
     zhVoiceUri: "",
     enRate: 0.95,
@@ -5486,20 +5487,177 @@
     return "";
   }
 
+  function syncTranscriptAiKeyInputs() {
+    const key = String((state.settings && state.settings.transcriptAiKey) || "");
+    if ($("ytTranscriptAiKeyInput")) {
+      $("ytTranscriptAiKeyInput").value = key;
+    }
+    if ($("transcriptAiKeyInput")) {
+      $("transcriptAiKeyInput").value = key;
+    }
+  }
+
   function cleanFetchedYoutubeCaptions(rawText) {
-    const lines = String(rawText || "")
+    const rawLines = String(rawText || "")
       .replace(/\r\n/g, "\n")
-      .split("\n")
-      .map(function (l) {
-        return l
-          .replace(/^\s*\[?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\]?\s*[-–]?\s*/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
-      })
-      .filter(function (l) {
-        return Boolean(l) && !/^\d+$/.test(l);
-      });
-    return lines.join("\n");
+      .replace(/\r/g, "\n")
+      .split("\n");
+
+    const cleanedLines = [];
+    for (let i = 0; i < rawLines.length; i += 1) {
+      let line = rawLines[i].trim();
+      if (!line) continue;
+      // 過濾 SRT 序號與時間區段
+      if (/^\d+$/.test(line)) continue;
+      if (/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(line)) continue;
+      // 過濾 youtube-transcript.ai 常見標題標頭與分隔線
+      if (/^#{1,6}\s+/.test(line)) continue;
+      if (/^(?:Title|Video Title|URL|Video URL|Channel|Language|Transcript|Duration)\s*[:：]/i.test(line)) continue;
+      if (/^[-_=]{3,}$/.test(line)) continue;
+
+      // 過濾行首或行內 [0:05] / [00:05] / [01:02:03] / 00:05 時間戳記
+      line = line
+        .replace(/^\s*[\[(]?\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?[\])]?\s*[-–—:]?\s*/g, "")
+        .replace(/\s*[\[(]\d{1,2}:\d{2}(?::\d{2})?[\])]\s*/g, " ")
+        .replace(/\[(?:Music|Applause|Laughter|音樂|掌聲|笑聲)\]/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!line || /^\d+$/.test(line)) continue;
+      cleanedLines.push(line);
+    }
+
+    return cleanedLines.join("\n");
+  }
+
+  async function copyTextToClipboard(text) {
+    const str = String(text || "");
+    if (!str) return false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(str);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function openTranscriptAiWebsite() {
+    const urlInput = $("ytUrlInput");
+    const url = urlInput ? urlInput.value.trim() : "";
+    let copied = false;
+    if (url) {
+      copied = await copyTextToClipboard(url);
+    }
+    window.open("https://youtube-transcript.ai/", "_blank", "noopener,noreferrer");
+    if (copied) {
+      const msg = "🌐 已自動複製影片網址並開啟 Transcript AI，貼上網址取得字幕後，直接複製貼回下方字幕框（將自動清理 [0:05] 時間軸）！";
+      setYtCcStatus(msg, "success");
+      showToast("🌐 已複製網址並開啟 Transcript AI！", "success");
+    } else {
+      const msg = "🌐 已在新分頁開啟 Transcript AI，取得字幕後直接複製貼回下方字幕框即可自動清理時間軸。";
+      setYtCcStatus(msg, "loading");
+      showToast("🌐 已開啟 youtube-transcript.ai", "success");
+    }
+  }
+
+  async function fetchYoutubeTranscriptAi(videoId, apiKey) {
+    const cleanKey = String(apiKey || "").trim();
+    if (!cleanKey) {
+      const err = new Error("尚未設定 Transcript AI Key");
+      err.reason = "TRANSCRIPT_AI_NO_KEY";
+      throw err;
+    }
+
+    const baseUrl = "https://youtube-transcript.ai/transcript/" + encodeURIComponent(videoId) + ".txt";
+    const attemptFetch = async function (url, useAuthHeader) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller
+        ? setTimeout(function () {
+            controller.abort();
+          }, 25000)
+        : null;
+      try {
+        const opts = {
+          method: "GET",
+          signal: controller ? controller.signal : undefined
+        };
+        if (useAuthHeader) {
+          opts.headers = {
+            Authorization: "Bearer " + cleanKey
+          };
+        }
+        return await fetch(url, opts);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    let res;
+    try {
+      res = await attemptFetch(baseUrl, true);
+      if (res.status === 401 || res.status === 403) {
+        // 兼容查詢參數認證形式，若仍失敗則回報金鑰無效
+        const altRes = await attemptFetch(baseUrl + "?api_key=" + encodeURIComponent(cleanKey), false);
+        if (altRes.ok || altRes.status === 429) {
+          res = altRes;
+        }
+      }
+    } catch (err) {
+      const netErr = new Error(
+        err && err.name === "AbortError"
+          ? "Transcript AI 連線逾時，請點右側按鈕開啟網頁免費複製"
+          : "無法直接連線至 Transcript AI API（可能受網路或跨網域限制），請點右側「🌐 前往 Transcript AI 複製」按鈕開啟網頁免費複製"
+      );
+      netErr.reason = "TRANSCRIPT_AI_NETWORK";
+      throw netErr;
+    }
+
+    if (res.status === 429) {
+      const quotaErr = new Error(
+        "Transcript AI 今日 10 次免費額度已用完，請點右側「🌐 前往 Transcript AI 複製」按鈕開啟網頁免費複製"
+      );
+      quotaErr.reason = "TRANSCRIPT_AI_QUOTA";
+      throw quotaErr;
+    }
+    if (res.status === 401 || res.status === 403) {
+      const authErr = new Error(
+        "Transcript AI API Key 無效或未授權，請檢查金鑰設定，或點右側「🌐 前往 Transcript AI 複製」按鈕開啟網頁免費複製"
+      );
+      authErr.reason = "TRANSCRIPT_AI_INVALID_KEY";
+      throw authErr;
+    }
+    if (!res.ok) {
+      const httpErr = new Error(
+        "Transcript AI 回傳錯誤（HTTP " + res.status + "），請點右側「🌐 前往 Transcript AI 複製」按鈕開啟網頁免費複製"
+      );
+      httpErr.reason = "TRANSCRIPT_AI_HTTP";
+      throw httpErr;
+    }
+
+    const rawText = await res.text();
+    const cleaned = cleanFetchedYoutubeCaptions(rawText);
+    if (!cleaned) {
+      const emptyErr = new Error(
+        "Transcript AI 未回傳有效字幕內容，請點右側「🌐 前往 Transcript AI 複製」按鈕確認或手動貼上"
+      );
+      emptyErr.reason = "TRANSCRIPT_AI_EMPTY";
+      throw emptyErr;
+    }
+    return cleaned;
   }
 
   function setYtCcStatus(message, tone) {
@@ -5573,47 +5731,80 @@
       fetchBtn.disabled = true;
       fetchBtn.textContent = "⏳ 檢查 CC 字幕中...";
     }
-    setYtCcStatus("🔄 正在檢查公開 CC 字幕軌（依序嘗試多來源與英／中語系備援）...", "loading");
+    setYtCcStatus("🔄 第一層：正在透過免費 GAS 檢查公開 CC 字幕軌（不扣額度）...", "loading");
+
+    let layer1Err = null;
+    const hasGasUrl = Boolean(getGasUrl());
+    const transcriptAiKey = String((state.settings && state.settings.transcriptAiKey) || "").trim();
 
     try {
-      const res = await gasPost(
-        {
-          action: "fetchYoutubeCaptions",
-          videoId: videoId,
-          url: url
-        },
-        35000
-      );
-      const captions = cleanFetchedYoutubeCaptions(
-        (res && (res.captions || res.transcript || res.text)) || ""
-      );
-      if (!captions) {
-        const emptyMsg =
-          "ℹ️ 此影片未抓到有效 CC 字幕內容，請改用 YouTube 影片下方的「顯示文字記錄」複製貼上。";
-        setYtCcStatus(emptyMsg, "warn");
-        showToast(emptyMsg, "warn");
-        return;
+      // 第一層（免費不扣額度）：先嘗試 GAS 後端 fetchYoutubeCaptions
+      if (hasGasUrl) {
+        try {
+          const res = await gasPost(
+            {
+              action: "fetchYoutubeCaptions",
+              videoId: videoId,
+              url: url
+            },
+            35000
+          );
+          const captions = cleanFetchedYoutubeCaptions(
+            (res && (res.captions || res.transcript || res.text)) || ""
+          );
+          if (captions) {
+            if ($("ytTranscriptInput")) {
+              $("ytTranscriptInput").value = captions;
+            }
+            if ($("ytTitleInput") && !$("ytTitleInput").value.trim() && res && res.title) {
+              $("ytTitleInput").value = res.title;
+            }
+            const langLabel = (res && (res.langName || res.lang)) ? String(res.langName || res.lang) : "CC";
+            const autoTag = res && res.isAuto ? "・自動字幕" : "";
+            const sourceLabel = formatYoutubeCcSourceLabel(res && res.source ? res.source : "");
+            const okMsg =
+              "✅ 已抓到公開 CC 字幕（語系：" +
+              langLabel +
+              autoTag +
+              "｜來源：" +
+              sourceLabel +
+              "）並自動清除時間軸，請點下方解析按鈕生成字卡！";
+            setYtCcStatus(okMsg, "success");
+            showToast("📥 已抓到公開 CC 字幕（" + langLabel + autoTag + "）！", "success");
+            return;
+          }
+        } catch (err) {
+          layer1Err = err;
+        }
       }
-      if ($("ytTranscriptInput")) {
-        $("ytTranscriptInput").value = captions;
+
+      // 第二層（自動無縫備援）：若第一層未抓到且已設定 Transcript AI Key，直接自動改用 Transcript AI
+      if (transcriptAiKey) {
+        if (fetchBtn) {
+          fetchBtn.textContent = "⏳ Transcript AI 備援中...";
+        }
+        setYtCcStatus("🔄 第一層未取得公開字幕，正自動改用 Transcript AI 備援抓取...", "loading");
+        try {
+          const aiCaptions = await fetchYoutubeTranscriptAi(videoId, transcriptAiKey);
+          if ($("ytTranscriptInput")) {
+            $("ytTranscriptInput").value = aiCaptions;
+          }
+          const okAiMsg = "✅ 已透過 Transcript AI 自動抓回字幕（已清理時間軸），請點下方解析按鈕生成字卡！";
+          setYtCcStatus(okAiMsg, "success");
+          showToast("✅ 已透過 Transcript AI 自動抓回字幕！", "success");
+          return;
+        } catch (aiErr) {
+          const aiMsg = "⚠️ " + (aiErr && aiErr.message ? aiErr.message : "Transcript AI 備援失敗，請點右側按鈕開啟網頁免費複製");
+          setYtCcStatus(aiMsg, "warn");
+          showToast(aiMsg, "warn");
+          return;
+        }
       }
-      if ($("ytTitleInput") && !$("ytTitleInput").value.trim() && res && res.title) {
-        $("ytTitleInput").value = res.title;
-      }
-      const langLabel = (res && (res.langName || res.lang)) ? String(res.langName || res.lang) : "CC";
-      const autoTag = res && res.isAuto ? "・自動字幕" : "";
-      const sourceLabel = formatYoutubeCcSourceLabel(res && res.source ? res.source : "");
-      const okMsg =
-        "✅ 已抓到公開 CC 字幕（語系：" +
-        langLabel +
-        autoTag +
-        "｜來源：" +
-        sourceLabel +
-        "）並自動清除時間軸，請點下方解析按鈕生成字卡！";
-      setYtCcStatus(okMsg, "success");
-      showToast("📥 已抓到公開 CC 字幕（" + langLabel + autoTag + "）！", "success");
-    } catch (err) {
-      const friendlyMsg = resolveYoutubeCcErrorMessage(err);
+
+      // 若未設定 Transcript AI Key 且第一層未成功，顯示清楚原因並引導填入 Key 或一鍵前往網頁免費複製
+      const friendlyMsg = layer1Err
+        ? resolveYoutubeCcErrorMessage(layer1Err)
+        : "ℹ️ 此影片未抓到有效公開 CC 字幕；您可在下方展開填入 Transcript AI Key（每日免費 10 次自動備援），或點右側「🌐 前往 Transcript AI 複製」免費貼回。";
       setYtCcStatus(friendlyMsg, "warn");
       showToast(friendlyMsg, "warn");
     } finally {
@@ -9556,6 +9747,38 @@
     if ($("ytFetchCcBtn")) {
       $("ytFetchCcBtn").addEventListener("click", fetchYoutubeCcCaptions);
     }
+    if ($("ytOpenTranscriptAiBtn")) {
+      $("ytOpenTranscriptAiBtn").addEventListener("click", openTranscriptAiWebsite);
+    }
+    if ($("saveYtTranscriptAiKeyBtn")) {
+      $("saveYtTranscriptAiKeyBtn").addEventListener("click", function () {
+        const keyVal = $("ytTranscriptAiKeyInput") ? $("ytTranscriptAiKeyInput").value.trim() : "";
+        state.settings.transcriptAiKey = keyVal;
+        saveSettings();
+        syncTranscriptAiKeyInputs();
+        showToast(
+          keyVal ? "💾 已安全儲存 Transcript AI Key（僅存於本機）" : "🗑️ 已清除本機 Transcript AI Key",
+          "success"
+        );
+      });
+    }
+    if ($("ytTranscriptInput")) {
+      $("ytTranscriptInput").addEventListener("paste", function (ev) {
+        const pasted = (ev.clipboardData && ev.clipboardData.getData("text")) || "";
+        // 偵測來自 youtube-transcript.ai 的 [0:05] / [00:05] 時間軸格式（不含 | 管線自訂格式時自動清理）
+        if (pasted && !pasted.includes("|") && /\[\d{1,2}:\d{2}(?::\d{2})?\]/.test(pasted)) {
+          ev.preventDefault();
+          const cleaned = cleanFetchedYoutubeCaptions(pasted);
+          const inputEl = $("ytTranscriptInput");
+          const start = inputEl.selectionStart || 0;
+          const end = inputEl.selectionEnd || 0;
+          const current = inputEl.value || "";
+          inputEl.value = current.slice(0, start) + cleaned + current.slice(end);
+          setYtCcStatus("✨ 已自動清理貼上字幕中的 [0:05] 時間軸與標頭格式，可直接點擊下方解析按鈕！", "success");
+          showToast("✨ 已自動清理貼上的 [0:05] 時間軸格式", "success");
+        }
+      });
+    }
     $("ytSampleBtn").addEventListener("click", function () {
       $("ytUrlInput").value = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
       $("ytTitleInput").value = "YouTube 美式餐廳實戰對話 6 句";
@@ -9679,6 +9902,7 @@
       $("gasUrlInput").value = getGasUrl();
       $("geminiApiKeyInput").value = state.settings.geminiApiKey;
       $("geminiModelSelect").value = state.settings.geminiModel;
+      syncTranscriptAiKeyInputs();
       populateVoiceSelects();
       openModal("settingsModal");
     });
@@ -9700,8 +9924,12 @@
       state.settings.gasUrl = $("gasUrlInput").value.trim() || DEFAULT_GAS_URL;
       state.settings.geminiApiKey = $("geminiApiKeyInput").value.trim();
       state.settings.geminiModel = $("geminiModelSelect").value;
+      if ($("transcriptAiKeyInput")) {
+        state.settings.transcriptAiKey = $("transcriptAiKeyInput").value.trim();
+      }
       state.settings.enVoiceUri = $("enVoiceSelect").value;
       state.settings.zhVoiceUri = $("zhVoiceSelect").value;
+      syncTranscriptAiKeyInputs();
       populateVoiceSelects();
       saveSettings();
       closeModal("settingsModal");
@@ -9760,6 +9988,7 @@
 
   function renderAll() {
     updateAiModeBadge();
+    syncTranscriptAiKeyInputs();
     populateVoiceSelects();
     if ($("enRateRange")) {
       const er = state.settings.enRate || 0.95;
