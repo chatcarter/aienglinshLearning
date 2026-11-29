@@ -7,8 +7,8 @@
   "use strict";
 
   const APP_META = {
-    version: "第003版",
-    updatedAt: "2026/11/29 15:12"
+    version: "第004版",
+    updatedAt: "2026/11/29 15:31"
   };
 
   const DEFAULT_GAS_URL =
@@ -67,6 +67,15 @@
 
     // YouTube parser staging
     ytParsedItems: [],
+    ytCloudScenario: null,
+
+    // AI Scenario Co-Creation / Discussion state (v004 scenarioDiscuss)
+    discuss: {
+      mode: "new", // "new" | "edit"
+      messages: [],
+      suggestedTitle: "",
+      isBusy: false
+    },
 
     // Camera multimodal scene capture state (RAM-only, never persisted to album)
     camera: {
@@ -350,22 +359,31 @@
       state.scenarios = builtins.concat(Array.from(mergedMap.values()));
       saveCustomScenarios();
 
+      // Sync cloud-starred cards into favorites
+      const favMap = new Map();
+      state.favorites.forEach(function (f) {
+        if (f && f.word) favMap.set(f.word.toLowerCase(), f);
+      });
+      state.scenarios.forEach(function (sc) {
+        (sc.items || []).forEach(function (it) {
+          if (it.starred && it.word) {
+            favMap.set(it.word.toLowerCase(), Object.assign({}, it));
+          }
+        });
+      });
+
       const cloudFavs = Array.isArray(payload.favorites)
         ? payload.favorites
         : payload.data && Array.isArray(payload.data.favorites)
         ? payload.data.favorites
         : null;
       if (cloudFavs) {
-        const favMap = new Map();
-        state.favorites.forEach(function (f) {
-          if (f && f.word) favMap.set(f.word.toLowerCase(), f);
-        });
         cloudFavs.forEach(function (f) {
           if (f && f.word) favMap.set(f.word.toLowerCase(), f);
         });
-        state.favorites = Array.from(favMap.values());
-        saveFavorites({ skipCloud: true });
       }
+      state.favorites = Array.from(favMap.values());
+      saveFavorites({ skipCloud: true });
 
       const activeStillExists = state.scenarios.some(function (s) {
         return s.id === state.activeScenarioId;
@@ -390,9 +408,10 @@
   async function pushScenarioToCloud(scenario) {
     setCloudSyncStatus("syncing", "🔄 上傳雲端中...");
     try {
+      const gasPayload = window.ScenarioLibrary.toGasScenario(scenario);
       await gasPost({
         action: "saveScenario",
-        scenario: scenario
+        scenario: gasPayload
       });
       setCloudSyncStatus("ok");
     } catch (_) {
@@ -405,7 +424,21 @@
     try {
       await gasPost({
         action: "deleteScenario",
-        id: scenarioId
+        scenarioId: scenarioId
+      });
+      setCloudSyncStatus("ok");
+    } catch (_) {
+      setCloudSyncStatus("cache");
+    }
+  }
+
+  async function syncStarToCloud(cardId, starred) {
+    if (!cardId) return;
+    try {
+      await gasPost({
+        action: "toggleStar",
+        cardId: cardId,
+        starred: Boolean(starred)
       });
       setCloudSyncStatus("ok");
     } catch (_) {
@@ -421,7 +454,7 @@
       });
       setCloudSyncStatus("ok");
     } catch (_) {
-      setCloudSyncStatus("cache");
+      // GAS v004 uses toggleStar per card; ignore if saveFavorites is not defined on GAS
     }
   }
 
@@ -666,16 +699,25 @@
   }
 
   function ensureStructuredResponse(raw, fallbackWord) {
-    const replyEn = String((raw && raw.replyEn) || "Let us practice this useful expression together!").trim();
-    const replyZh = String((raw && raw.replyZh) || "我們一起練習這個實用的英文表達吧！").trim();
+    const replyEn = String(
+      (raw && (raw.replyEn || raw.enReply)) || "Let us practice this useful expression together!"
+    ).trim();
+    const replyZh = String(
+      (raw && (raw.replyZh || raw.zhReply)) || "我們一起練習這個實用的英文表達吧！"
+    ).trim();
     const exampleEn = String(
-      (raw && raw.exampleEn) || "I use \"" + (fallbackWord || "this phrase") + "\" when talking with friends."
+      (raw && (raw.exampleEn || raw.example)) ||
+        "I use \"" + (fallbackWord || "this phrase") + "\" when talking with friends."
     ).trim();
     const exampleZh = String(
       (raw && raw.exampleZh) || "我和朋友聊天時常會用到這個句型。"
     ).trim();
 
-    let vocab = Array.isArray(raw && raw.vocab) ? raw.vocab : [];
+    let vocab = Array.isArray(raw && raw.vocab)
+      ? raw.vocab
+      : Array.isArray(raw && raw.vocabNotes)
+      ? raw.vocabNotes
+      : [];
     vocab = vocab
       .filter(function (v) {
         return v && v.word;
@@ -683,8 +725,8 @@
       .map(function (v) {
         return {
           word: String(v.word).trim(),
-          meaningZh: String(v.meaningZh || "重點詞彙").trim(),
-          partOfSpeech: String(v.partOfSpeech || "phrase").trim()
+          meaningZh: String(v.meaningZh || v.meaning || "重點詞彙").trim(),
+          partOfSpeech: String(v.partOfSpeech || v.tip || "phrase").trim()
         };
       });
 
@@ -874,17 +916,21 @@
       "}"
     ].join("\n");
 
-    // 1. Prefer GAS Cloud AI Relay (zero client-side API key required)
+    // 1. Prefer GAS Cloud AI Relay (v004 action: 'chat', zero client-side API key required)
     if (getGasUrl()) {
       try {
         const gasRes = await gasPost({
           action: "chat",
-          scenarioTitle: scenarioTitle,
-          userMessage: userInput,
-          prompt: prompt
+          message: userInput,
+          scenario: scenario ? window.ScenarioLibrary.toGasScenario(scenario) : null
         });
-        const relayParsed = extractJsonFromRelay(gasRes);
-        if (relayParsed && (relayParsed.replyEn || relayParsed.replyZh)) {
+        const relayParsed =
+          (gasRes && gasRes.reply && typeof gasRes.reply === "object" ? gasRes.reply : null) ||
+          extractJsonFromRelay(gasRes);
+        if (
+          relayParsed &&
+          (relayParsed.replyEn || relayParsed.enReply || relayParsed.replyZh || relayParsed.zhReply)
+        ) {
           return ensureStructuredResponse(relayParsed);
         }
       } catch (_) {
@@ -1280,6 +1326,17 @@
     $("cardExampleEn").textContent = item.exampleEn;
     $("cardExampleZh").textContent = item.exampleZh;
 
+    const noteEl = $("cardNote");
+    if (noteEl) {
+      if (item.note) {
+        noteEl.hidden = false;
+        noteEl.textContent = "💡 提示：" + item.note;
+      } else {
+        noteEl.hidden = true;
+        noteEl.textContent = "";
+      }
+    }
+
     const fav = isFavoriteItem(item);
     $("toggleFavBtn").textContent = fav ? "★ 已在練習清單（點擊移除）" : "☆ 加入練習清單";
 
@@ -1312,14 +1369,21 @@
     const idx = state.favorites.findIndex(function (f) {
       return f.word.toLowerCase() === item.word.toLowerCase();
     });
-    if (idx >= 0) {
+    const isNowStarred = idx < 0;
+
+    if (!isNowStarred) {
       state.favorites.splice(idx, 1);
+      item.starred = false;
       showToast("已從自訂練習清單移除「" + item.word + "」", "warn");
     } else {
+      item.starred = true;
       state.favorites.push(Object.assign({}, item));
       showToast("已將「" + item.word + "」加入自訂練習清單 ★", "success");
     }
-    saveFavorites();
+
+    saveCustomScenarios();
+    saveFavorites({ skipCloud: true });
+    syncStarToCloud(item.id, isNowStarred);
     renderFlashcardSection();
   }
 
@@ -1818,6 +1882,7 @@
   }
 
   function handleYoutubeOfflineParse() {
+    state.ytCloudScenario = null;
     const raw = $("ytTranscriptInput").value.trim();
     if (!raw) {
       showToast("請先貼上 YouTube 字幕、逐字稿或單字清單", "warn");
@@ -1834,11 +1899,15 @@
 
   async function handleYoutubeAiParse() {
     const raw = $("ytTranscriptInput").value.trim();
-    if (!raw) {
-      showToast("請先貼上 YouTube 字幕或逐字稿", "warn");
+    const ytUrl = $("ytUrlInput").value.trim();
+    const ytTitle = $("ytTitleInput").value.trim();
+
+    if (!raw && !ytUrl) {
+      showToast("請先貼上 YouTube 連結或字幕／逐字稿", "warn");
       return;
     }
 
+    state.ytCloudScenario = null;
     const btn = $("ytParseAiBtn");
     btn.disabled = true;
     btn.textContent = "⏳ AI 萃取中...";
@@ -1853,19 +1922,28 @@
     try {
       let extracted = [];
 
-      // 1. Try GAS Cloud AI Relay first
+      // 1. Try GAS Cloud AI Relay (v004 action: 'analyzeYoutube')
       if (getGasUrl()) {
         try {
           const gasRes = await gasPost({
-            action: "parseYoutube",
-            title: $("ytTitleInput").value.trim(),
-            youtubeUrl: $("ytUrlInput").value.trim(),
+            action: "analyzeYoutube",
+            url: ytUrl,
             transcript: raw.slice(0, 6000),
-            prompt: prompt
+            sceneTitle: ytTitle
           });
-          const relayData = extractJsonFromRelay(gasRes);
-          if (relayData && Array.isArray(relayData.items)) {
-            extracted = relayData.items;
+          if (gasRes && gasRes.scenario) {
+            state.ytCloudScenario = gasRes.scenario;
+            const scCards = gasRes.scenario.cards || gasRes.scenario.items || [];
+            if (Array.isArray(scCards) && scCards.length > 0) {
+              extracted = scCards.map(function (c, idx) {
+                return window.ScenarioLibrary.normalizeItem(c, idx, "yt");
+              }).filter(Boolean);
+            }
+          } else {
+            const relayData = extractJsonFromRelay(gasRes);
+            if (relayData && Array.isArray(relayData.items)) {
+              extracted = relayData.items;
+            }
           }
         } catch (_) {
           // Continue to local key fallback or offline parser
@@ -1873,7 +1951,7 @@
       }
 
       // 2. Fallback to optional local Gemini API key
-      if (extracted.length === 0 && state.settings.geminiApiKey.trim()) {
+      if (extracted.length === 0 && state.settings.geminiApiKey.trim() && raw) {
         const res = await callGeminiJson(prompt);
         extracted = Array.isArray(res && res.items) ? res.items : [];
       }
@@ -1885,7 +1963,9 @@
       showToast("AI 解析完成！共產生 " + extracted.length + " 張字卡", "success");
     } catch (err) {
       showToast(err.message + "，自動使用離線智慧解析", "warn");
-      handleYoutubeOfflineParse();
+      if (raw) {
+        handleYoutubeOfflineParse();
+      }
     } finally {
       btn.disabled = false;
       btn.textContent = "✨ Gemini AI 深度萃取（需設定 Key）";
@@ -1897,12 +1977,24 @@
       showToast("請先執行解析預覽", "warn");
       return;
     }
+
+    if (state.ytCloudScenario) {
+      const cloudSaved = addOrUpdateScenario(state.ytCloudScenario, { skipCloud: true });
+      state.ytCloudScenario = null;
+      if (cloudSaved) {
+        selectScenario(cloudSaved.id);
+        switchTab("cards");
+        showToast("已載入並切換至雲端 YouTube 情境包「" + cloudSaved.title + "」！🎉", "success");
+        return;
+      }
+    }
+
     const title = $("ytTitleInput").value.trim() || "YouTube 影片精選學習包";
     const category = $("ytCategoryInput").value.trim() || "YouTube 精選";
     const ytUrl = $("ytUrlInput").value.trim();
 
     const created = addOrUpdateScenario({
-      id: "yt-" + Date.now(),
+      id: "yt_" + Date.now(),
       title: title,
       subtitle: "匯入自 YouTube 教學解析（" + state.ytParsedItems.length + " 題）",
       category: category,
@@ -2418,26 +2510,33 @@
     loadingText.textContent = "正在壓縮並上傳 " + state.camera.frames.length + " 張畫面進行 AI 雙語分析...";
 
     const note = $("cameraNoteInput").value.trim();
+    const customTitle = $("cameraTitleInput") ? $("cameraTitleInput").value.trim() : "";
+    const focusTag = $("cameraFocusTagSelect") ? $("cameraFocusTagSelect").value : "";
     const framesCopy = state.camera.frames.slice();
 
     try {
       let analyzed = null;
+      let savedInGasAlready = false;
 
-      // 1. Primary path: GAS Cloud Vision Relay
+      // 1. Primary path: GAS Cloud Vision Relay (v004 expects dataUrl images + sceneNote + sceneTitle + focusTag)
       if (getGasUrl()) {
         try {
           const gasRes = await gasPost({
             action: "analyzeScene",
-            note: note,
-            mimeType: "image/jpeg",
             images: framesCopy.map(function (f) {
-              return f.base64;
-            })
+              return f.dataUrl;
+            }),
+            sceneNote: note,
+            sceneTitle: customTitle,
+            focusTag: focusTag
           });
           const candidate =
             (gasRes && gasRes.scenario) || extractJsonFromRelay(gasRes);
-          if (candidate && Array.isArray(candidate.items) && candidate.items.length > 0) {
+          const candidateCards =
+            candidate && (Array.isArray(candidate.cards) ? candidate.cards : candidate.items);
+          if (candidate && Array.isArray(candidateCards) && candidateCards.length > 0) {
             analyzed = candidate;
+            savedInGasAlready = Boolean(gasRes && gasRes.scenario);
           }
         } catch (gasErr) {
           if (!state.settings.geminiApiKey.trim()) {
@@ -2448,26 +2547,35 @@
 
       // 2. Fallback path: optional local Gemini API key
       if (!analyzed && state.settings.geminiApiKey.trim()) {
-        analyzed = await callGeminiVisionFallback(framesCopy, note);
+        analyzed = await callGeminiVisionFallback(
+          framesCopy,
+          [focusTag, note].filter(Boolean).join(" / ")
+        );
       }
 
-      if (!analyzed || !Array.isArray(analyzed.items) || analyzed.items.length === 0) {
+      const finalCards =
+        analyzed && (Array.isArray(analyzed.cards) ? analyzed.cards : analyzed.items);
+      if (!analyzed || !Array.isArray(finalCards) || finalCards.length === 0) {
         throw new Error("AI 未能辨識出足夠單字內容，請補拍更清晰的畫面或加上備註");
       }
 
-      const created = addOrUpdateScenario({
-        id: "cam-" + Date.now(),
-        title: analyzed.title || (note ? "📷 " + note : "📷 場景拍攝學習包"),
-        subtitle:
-          analyzed.subtitle ||
-          "由相機拍攝 AI 分析生成（" + analyzed.items.length + " 題）",
-        category: analyzed.category || "場景拍攝",
-        icon: "📷",
-        source: "camera",
-        createdAt: formatNow(),
-        items: analyzed.items,
-        dialogues: Array.isArray(analyzed.dialogues) ? analyzed.dialogues : []
-      });
+      const created = addOrUpdateScenario(
+        {
+          id: analyzed.id || "scene_" + Date.now(),
+          title: customTitle || analyzed.title || (note ? "📷 " + note : "📷 場景拍攝學習包"),
+          subtitle:
+            analyzed.subtitle ||
+            "由相機拍攝 AI 分析生成（" + finalCards.length + " 題）",
+          category: analyzed.category || focusTag || "場景拍攝",
+          icon: "📷",
+          source: "camera",
+          createdAt: analyzed.createdAt || formatNow(),
+          items: finalCards,
+          chatHistory: Array.isArray(analyzed.chatHistory) ? analyzed.chatHistory : [],
+          dialogues: Array.isArray(analyzed.dialogues) ? analyzed.dialogues : []
+        },
+        { skipCloud: savedInGasAlready }
+      );
 
       if (!created) {
         throw new Error("字卡格式化失敗");
@@ -2476,6 +2584,7 @@
       // Release all image buffers from RAM immediately after success
       state.camera.frames = [];
       $("cameraNoteInput").value = "";
+      if ($("cameraTitleInput")) $("cameraTitleInput").value = "";
       closeCameraModal();
 
       selectScenario(created.id);
@@ -2487,6 +2596,167 @@
       state.camera.isAnalyzing = false;
       loadingOverlay.hidden = true;
       updateCameraControlsUI();
+    }
+  }
+
+  // =========================================================================
+  // AI Scenario Co-Creation & Discussion Engine (v004 scenarioDiscuss)
+  // =========================================================================
+  function setDiscussMode(mode) {
+    const active = getActiveScenario();
+    if (mode === "edit" && !active) {
+      mode = "new";
+    }
+    state.discuss.mode = mode;
+
+    $("discussNewModeBtn").className = "btn btn-sm " + (mode === "new" ? "btn-cyan" : "btn-outline");
+    $("discussEditModeBtn").className = "btn btn-sm " + (mode === "edit" ? "btn-cyan" : "btn-outline");
+
+    if (mode === "edit" && active) {
+      $("discussTargetBadge").textContent = "微調情境：" + active.title;
+      const existingHistory = Array.isArray(active.chatHistory) ? active.chatHistory : [];
+      state.discuss.messages =
+        existingHistory.length > 0
+          ? existingHistory.slice()
+          : [
+              {
+                role: "ai",
+                text:
+                  "目前已載入情境「" +
+                  active.title +
+                  "」（共 " +
+                  active.items.length +
+                  " 張字卡）。請告訴我想追加的單字、難度調整或生活情境，討論滿意後點擊「✨ 確認定案生成字卡」即可更新！"
+              }
+            ];
+      state.discuss.suggestedTitle = active.title;
+    } else {
+      $("discussTargetBadge").textContent = "全新情境討論中";
+      state.discuss.messages = [
+        {
+          role: "ai",
+          text:
+            "嗨！我是你的 AI 英語情境規劃顧問。告訴我你想學習的主題、對象年齡或生活場合（例如：「帶 5 歲小孩去超商買東西的 10 個生活英文」），我們可以先來回討論調整，滿意後再點擊「✨ 確認定案生成字卡」！",
+        }
+      ];
+      state.discuss.suggestedTitle = "";
+    }
+    renderDiscussMessages();
+  }
+
+  function openDiscussModal() {
+    const active = getActiveScenario();
+    const preferEdit = Boolean(active && active.source !== "builtin");
+    setDiscussMode(preferEdit ? "edit" : "new");
+    openModal("discussModal");
+  }
+
+  function renderDiscussMessages() {
+    const feed = $("discussMessages");
+    if (!feed) return;
+    feed.innerHTML = "";
+    state.discuss.messages.forEach(function (msg) {
+      const box = createEl(
+        "div",
+        "discuss-msg " + (msg.role === "user" ? "discuss-msg-user" : "discuss-msg-ai")
+      );
+      box.appendChild(
+        createEl("div", "discuss-msg-role", msg.role === "user" ? "👤 你" : "✨ AI 英語顧問")
+      );
+      box.appendChild(createEl("div", "", msg.text));
+      feed.appendChild(box);
+    });
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  async function runScenarioDiscuss(finalize) {
+    if (state.discuss.isBusy) return;
+    const inputEl = $("discussInput");
+    const userText = inputEl.value.trim();
+
+    if (!finalize && !userText) {
+      showToast("請輸入想討論的情境需求或修改意見", "warn");
+      return;
+    }
+
+    if (userText) {
+      state.discuss.messages.push({ role: "user", text: userText });
+      inputEl.value = "";
+      renderDiscussMessages();
+    } else if (finalize) {
+      state.discuss.messages.push({
+        role: "user",
+        text: "請根據以上討論共識，定案生成完整雙語字卡並同步至雲端。"
+      });
+      renderDiscussMessages();
+    }
+
+    state.discuss.isBusy = true;
+    const sendBtn = $("discussSendBtn");
+    const finBtn = $("discussFinalizeBtn");
+    sendBtn.disabled = true;
+    finBtn.disabled = true;
+    finBtn.textContent = finalize ? "⏳ 正在定案生成並同步..." : "✨ 確認定案生成字卡";
+
+    const active = getActiveScenario();
+    const existingPayload =
+      state.discuss.mode === "edit" && active
+        ? window.ScenarioLibrary.toGasScenario(active)
+        : null;
+
+    try {
+      let discussResult = null;
+
+      if (getGasUrl()) {
+        const gasRes = await gasPost({
+          action: "scenarioDiscuss",
+          messages: state.discuss.messages,
+          existingScenario: existingPayload,
+          finalize: Boolean(finalize)
+        });
+        discussResult = (gasRes && gasRes.result) || gasRes;
+      } else if (state.settings.geminiApiKey.trim()) {
+        const prompt = [
+          "Co-create an English learning scenario in Traditional Chinese.",
+          "Finalize=" + String(Boolean(finalize)),
+          JSON.stringify(state.discuss.messages),
+          'Return JSON: {"reply":"...","suggestedTitle":"...","cards":[]}'
+        ].join("\n");
+        discussResult = await callGeminiJson(prompt);
+      } else {
+        throw new Error("目前為離線狀態且未連線 GAS，無法進行即時 AI 討論");
+      }
+
+      if (finalize) {
+        const newScenario = discussResult && discussResult.scenario;
+        if (newScenario) {
+          const saved = addOrUpdateScenario(newScenario, { skipCloud: true });
+          if (saved) {
+            closeModal("discussModal");
+            selectScenario(saved.id);
+            switchTab("cards");
+            showToast("已完成定案生成「" + saved.title + "」並同步雲端！🎉", "success");
+            return;
+          }
+        }
+        throw new Error("AI 未回傳有效定案字卡");
+      }
+
+      const replyText =
+        (discussResult && discussResult.reply) ||
+        "收到！還有需要補充的條件嗎？若已確認可點擊「確認定案生成字卡」。";
+      if (discussResult && discussResult.suggestedTitle) {
+        state.discuss.suggestedTitle = discussResult.suggestedTitle;
+      }
+      state.discuss.messages.push({ role: "ai", text: replyText });
+      renderDiscussMessages();
+    } catch (err) {
+      showToast("討論連線失敗：" + err.message, "error");
+    } finally {
+      state.discuss.isBusy = false;
+      sendBtn.disabled = false;
+      finBtn.disabled = false;
+      finBtn.textContent = "✨ 確認定案生成字卡";
     }
   }
 
@@ -2708,6 +2978,25 @@
     // Camera Scene Capture Modal
     $("openCameraBtn").addEventListener("click", openCameraModal);
     $("closeCameraModalBtn").addEventListener("click", closeCameraModal);
+
+    // AI Scenario Co-Creation & Discussion Modal
+    $("openDiscussBtn").addEventListener("click", openDiscussModal);
+    $("closeDiscussModalBtn").addEventListener("click", function () {
+      closeModal("discussModal");
+    });
+    $("discussNewModeBtn").addEventListener("click", function () {
+      setDiscussMode("new");
+    });
+    $("discussEditModeBtn").addEventListener("click", function () {
+      setDiscussMode("edit");
+    });
+    $("discussForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      runScenarioDiscuss(false);
+    });
+    $("discussFinalizeBtn").addEventListener("click", function () {
+      runScenarioDiscuss(true);
+    });
     $("camSwitchBtn").addEventListener("click", switchCameraFacing);
     $("camModePhotoBtn").addEventListener("click", function () {
       setCameraMode("photo");

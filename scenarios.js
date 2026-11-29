@@ -666,22 +666,39 @@
       meaningZh: meaningZh,
       exampleEn: exampleEn,
       exampleZh: exampleZh,
+      note: String(item.note || "").trim(),
+      starred: Boolean(item.starred),
       tags: Array.isArray(item.tags) ? item.tags.map(String) : []
     };
+  }
+
+  function pickDefaultIcon(source) {
+    if (source === "camera") return "📷";
+    if (source === "youtube") return "📺";
+    if (source === "ai_chat") return "✨";
+    if (source === "cloud") return "☁️";
+    return "📝";
   }
 
   function normalizeScenario(raw, fallbackIndex) {
     if (!raw || typeof raw !== "object") return null;
     const title = String(raw.title || raw.name || "自訂學習情境 " + ((fallbackIndex || 0) + 1)).trim();
-    const idBase = String(raw.id || title)
-      .toLowerCase()
-      .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-    const id = idBase || "custom-" + Date.now();
-    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+    const rawId = raw.id ? String(raw.id).trim() : "";
+    const idBase = rawId
+      ? rawId
+      : title
+          .toLowerCase()
+          .replace(/[^a-z0-9\u4e00-\u9fff_-]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+    const id = idBase || "sc_" + Date.now();
+    const rawItems = Array.isArray(raw.items)
+      ? raw.items
+      : Array.isArray(raw.cards)
+      ? raw.cards
+      : [];
     const items = rawItems
       .map(function (it, idx) {
-        return normalizeItem(it, idx, id.slice(0, 6));
+        return normalizeItem(it, idx, id.slice(0, 8));
       })
       .filter(Boolean);
 
@@ -690,17 +707,31 @@
     const dialogues = Array.isArray(raw.dialogues)
       ? raw.dialogues
           .filter(function (d) {
-            return d && typeof d === "object" && (d.replyEn || d.replyZh);
+            return d && typeof d === "object" && (d.replyEn || d.replyZh || d.enReply || d.zhReply);
           })
           .map(function (d) {
             return {
               keywords: Array.isArray(d.keywords) ? d.keywords.map(String) : [],
-              userPromptHint: String(d.userPromptHint || d.replyZh || "情境練習提問"),
-              replyEn: String(d.replyEn || ""),
-              replyZh: String(d.replyZh || ""),
+              userPromptHint: String(d.userPromptHint || d.replyZh || d.zhReply || "情境練習提問"),
+              replyEn: String(d.replyEn || d.enReply || ""),
+              replyZh: String(d.replyZh || d.zhReply || ""),
               exampleEn: String(d.exampleEn || ""),
               exampleZh: String(d.exampleZh || ""),
-              vocab: Array.isArray(d.vocab) ? d.vocab : []
+              vocab: Array.isArray(d.vocab) ? d.vocab : Array.isArray(d.vocabNotes) ? d.vocabNotes : []
+            };
+          })
+      : [];
+
+    const source = String(raw.source || "custom");
+    const chatHistory = Array.isArray(raw.chatHistory)
+      ? raw.chatHistory
+          .filter(function (m) {
+            return m && typeof m === "object" && m.text;
+          })
+          .map(function (m) {
+            return {
+              role: m.role === "user" ? "user" : "ai",
+              text: String(m.text)
             };
           })
       : [];
@@ -710,12 +741,37 @@
       title: title,
       subtitle: String(raw.subtitle || "共收錄 " + items.length + " 組雙語學習內容"),
       category: String(raw.category || "自訂情境"),
-      icon: String(raw.icon || (raw.source === "youtube" ? "📺" : "📝")),
-      source: String(raw.source || "custom"),
+      icon: String(raw.icon || pickDefaultIcon(source)),
+      source: source,
       youtubeUrl: String(raw.youtubeUrl || ""),
       createdAt: String(raw.createdAt || ""),
       items: items,
-      dialogues: dialogues
+      dialogues: dialogues,
+      chatHistory: chatHistory
+    };
+  }
+
+  function toGasScenario(sc) {
+    if (!sc || typeof sc !== "object") return null;
+    const items = Array.isArray(sc.items) ? sc.items : [];
+    return {
+      id: sc.id,
+      title: sc.title,
+      source: sc.source || "custom",
+      createdAt: sc.createdAt || "",
+      chatHistory: Array.isArray(sc.chatHistory) ? sc.chatHistory : [],
+      cards: items.map(function (it, idx) {
+        return {
+          id: it.id || sc.id + "_c" + (idx + 1),
+          word: it.word || "",
+          phonetic: it.phonetic || "",
+          meaning: it.meaningZh || "",
+          example: it.exampleEn || "",
+          exampleZh: it.exampleZh || "",
+          note: it.note || (it.partOfSpeech ? "[" + it.partOfSpeech + "]" : ""),
+          starred: Boolean(it.starred)
+        };
+      })
     };
   }
 
@@ -723,6 +779,7 @@
     SCHEMA_VERSION: SCHEMA_VERSION,
     DEFAULT_SCENARIOS: DEFAULT_SCENARIOS,
     normalizeItem: normalizeItem,
-    normalizeScenario: normalizeScenario
+    normalizeScenario: normalizeScenario,
+    toGasScenario: toGasScenario
   };
 })(window);

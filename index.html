@@ -40,6 +40,9 @@
           <button type="button" class="btn btn-cyan btn-sm btn-camera-entry" id="openCameraBtn">
             📷 場景拍攝
           </button>
+          <button type="button" class="btn btn-green btn-sm" id="openDiscussBtn">
+            ✨ AI 共創情境
+          </button>
           <button type="button" class="btn btn-amber btn-sm" id="openCustomScenarioBtn">
             ＋ 新增 / 匯入情境
           </button>
@@ -184,6 +187,7 @@
                     <div class="card-example-en" id="cardExampleEn"></div>
                     <div class="card-example-zh" id="cardExampleZh"></div>
                   </div>
+                  <div class="card-note" id="cardNote" hidden></div>
                   <div class="card-back-actions">
                     <button type="button" class="btn btn-green btn-speak" id="cardSpeakExampleBtn">
                       🔊 朗讀例句
@@ -606,6 +610,28 @@
 
       <!-- Optional Context Note & Controls -->
       <div class="camera-bottom-controls">
+        <div class="camera-meta-grid">
+          <div class="form-group">
+            <label for="cameraFocusTagSelect">學習焦點方向</label>
+            <select id="cameraFocusTagSelect" class="select-input">
+              <option value="">自動綜合辨識</option>
+              <option value="5歲兒童親子生活共學">5歲兒童親子生活共學</option>
+              <option value="國小基礎課本與繪本單字">國小基礎課本與繪本單字</option>
+              <option value="居家物品與動作短語">居家物品與動作短語</option>
+              <option value="外出旅遊點餐實用句">外出旅遊點餐實用句</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cameraTitleInput">情境包名稱（選填）</label>
+            <input
+              type="text"
+              id="cameraTitleInput"
+              class="text-input"
+              placeholder="留空由 AI 自動命名"
+              autocomplete="off"
+            />
+          </div>
+        </div>
         <div class="form-group">
           <label class="sr-only" for="cameraNoteInput">情境補充備註（選填）</label>
           <input
@@ -624,9 +650,44 @@
     </div>
   </div>
 
+  <!-- MODAL 4: AI Scenario Co-Creation & Discussion (v004 scenarioDiscuss) -->
+  <div class="modal-backdrop" id="discussModal" hidden>
+    <div class="modal-dialog discuss-dialog" role="dialog" aria-modal="true" aria-labelledby="discussModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="discussModalTitle">✨ AI 情境共創與微調顧問</h2>
+          <p class="panel-desc">像跟顧問討論一樣來回調整需求與難度，滿意後一鍵定案生成字卡並同步雲端</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="closeDiscussModalBtn" aria-label="關閉共創視窗">✕</button>
+      </div>
+
+      <div class="discuss-mode-row">
+        <button type="button" class="btn btn-sm btn-cyan" id="discussNewModeBtn">🆕 全新 AI 共創</button>
+        <button type="button" class="btn btn-sm btn-outline" id="discussEditModeBtn">✏️ 微調目前情境</button>
+        <span class="badge badge-amber" id="discussTargetBadge">全新情境討論中</span>
+      </div>
+
+      <div class="discuss-messages" id="discussMessages" aria-live="polite"></div>
+
+      <form class="discuss-composer" id="discussForm">
+        <label class="sr-only" for="discussInput">輸入想討論的情境需求或修改條件</label>
+        <textarea
+          id="discussInput"
+          class="textarea-input discuss-textarea"
+          rows="2"
+          placeholder="例如：幫我設計 10 個去動物園看動物的親子對話單字，要適合 5 歲小朋友..."
+        ></textarea>
+        <div class="discuss-actions-row">
+          <button type="submit" class="btn btn-cyan" id="discussSendBtn">💬 送出討論</button>
+          <button type="button" class="btn btn-green" id="discussFinalizeBtn">✨ 確認定案生成字卡</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Fixed Bottom-Left Version Watermark -->
   <div class="version-watermark" id="versionWatermark" title="系統版本與最新發版時間">
-    第003版 2026/11/29 15:12
+    第004版 2026/11/29 15:31
   </div>
 
   <!-- Toast Notification Container -->

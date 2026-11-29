@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
-> **版號標記**：`第003版`  
-> **最後更新**：`2026/11/29 15:12`  
+> **版號標記**：`第004版`  
+> **最後更新**：`2026/11/29 15:31`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -12,15 +12,16 @@
 2. **專案定位**：跨平台（手機直向／橫向、平板、桌面瀏覽器）免安裝純前端響應式 Web App，聚焦「真實生活情境英語對話、雙語字卡記憶、耳機無間斷語音輪播、YouTube 教學影片解析匯入」。
 3. **視覺與使用體驗規範**：
    - **高對比深色科技風格**：主背景 `#383838`（深石板灰），搭配卡片層次 `#2B2B2B` / `#424242`、亮青 `#00E5FF`、翠綠 `#2ED573`、琥珀金 `#FF9F43` 與純白 `#FFFFFF` 文字，確保戶外與夜間學習清晰不刺眼。
-   - **版號浮水印**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`第003版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
+   - **版號浮水印**：主介面左下角固定顯示（`position: fixed; bottom: 12px; left: 12px;`）`第004版 YYYY/MM/DD HH:mm`，須與本文件區塊五最新紀錄一致。
    - **防背景縮放鎖定**：透過 Viewport `user-scalable=no`、CSS `touch-action: pan-y` / `manipulation` 與 JS 多點觸控／手勢／雙擊放大攔截，確保行動裝置操作時不誤觸背景縮放跑版。
 4. **核心功能模組**：
-   - **情境選擇與擴充面板 ＋ 雲端雙向同步**：預設串接 `DEFAULT_GAS_URL`（Google Apps Script 中繼與 Google Sheets 試算表），啟動時以 `GET ?action=getAll` 拉取雲端題庫並與內建情境合併快取至 `localStorage`；所有新增／刪除／收藏變更以 `POST`（`Content-Type: text/plain;charset=utf-8`、`redirect: 'follow'`）避開 CORS 預檢並自動同步，離線時無縫降級本機快取。
-   - **「📷 場景拍攝」多模態學習模組**：支援前後鏡頭切換、拍照模式（最多 `10` 張）與錄影模式（最長 `60` 秒／每 `5` 秒自動抽幀，最多 `10` 張）；透過 `<canvas>` 壓縮至長邊 `1024px`、JPEG 品質 `0.75`（單張 `≤150KB`），純記憶體串流不寫入手機相簿；分析送出或關閉視窗時自動執行 `track.stop()` 釋放相機硬體與 RAM，透過 GAS 呼叫 Gemini 視覺模型生成雙語字卡包並同步雲端。
-   - **雙語互動對話區**：整合瀏覽器語音輸入（`SpeechRecognition`）與文字輸入；優先經 GAS 安全 AI 中繼呼叫雲端 Gemini（支援本機 API Key 備援與離線智慧引擎），每次回應強制輸出標準四段結構：**英文回覆 ＋ 中文翻譯 ＋ 延伸例句（英／中）＋ 重點單字解析**。
-   - **標準雙語字卡與重複練習區**：支援 3D 翻面記憶、單句重複發音（1x / 3x / 無限循環）、一鍵加入「自訂練習清單」。
-   - **耳機自動輪播聽力播放器**：支援設定題數（預設 `10 / 30 / 50` 題或全部），以 `window.speechSynthesis` 串接 `onend` 事件精準控制朗讀序列：**英文單字 ➔ 停頓 ➔ 英文單字複誦 ➔ 中文意思 ➔ 英文例句 ➔ 例句中文翻譯 ➔ 下一題**，並整合 Media Session API 與語速／停頓調整。
-   - **YouTube 教學影片解析匯入模組**：支援貼上 YouTube 連結與字幕／逐字稿／教學文稿，於無 API Key 時亦可透過內建離線解析引擎自動切分產生情境字卡包存入 `localStorage`；亦支援透過 GAS 雲端 AI 中繼或選填本機 Gemini API Key 進行智慧語意萃取。
+   - **情境選擇與擴充面板 ＋ 雲端雙向同步**：預設串接 `DEFAULT_GAS_URL`（Google Apps Script v004 中繼與 Google Sheets `Scenarios`／`Cards` 試算表），透過 `ScenarioLibrary.toGasScenario` / `normalizeScenario` 雙向對齊 `cards`（含 `meaning`、`example`、`note`、`starred`）與 `chatHistory`；支援 `saveScenario`、`deleteScenario`（`scenarioId`）與 `toggleStar` 單卡雲端收藏同步。
+   - **「✨ AI 共創情境」討論與定案引擎**：支援 GAS v004 `scenarioDiscuss`（`finalize: false` 多輪討論微調 ＋ `finalize: true` 一鍵定案生成雙語字卡），並完整保留既有情境之 `chatHistory` 供後續接續擴充。
+   - **「📷 場景拍攝」多模態學習模組**：支援前後鏡頭切換、學習焦點標籤（`focusTag`）、自訂名稱（`sceneTitle`）與備註（`sceneNote`）、拍照最多 `10` 張與錄影最長 `60` 秒／每 `5` 秒自動抽幀；以完整 Data URL（`data:image/jpeg;base64,...`）送交 GAS v004 `analyzeScene`，送出或關閉時自動釋放相機與 RAM。
+   - **雙語互動對話區**：整合語音辨識與文字輸入，串接 GAS v004 `chat`（對齊 `enReply` / `zhReply` / `exampleEn` / `exampleZh` / `vocabNotes`），強制輸出標準四段結構並支援離線降級。
+   - **標準雙語字卡與重複練習區**：支援 3D 翻面記憶、提示便籤（`note`）、單句重複發音（1x / 3x / 5x / 無限循環）、雲端同步星號練習清單。
+   - **耳機自動輪播聽力播放器**：支援 `10 / 30 / 50 / 全部` 題數與 `speechSynthesis.onend` 精準 6 段序列朗讀＋Media Session 整合。
+   - **YouTube 教學影片解析匯入模組**：支援連結與字幕／逐字稿離線切分，並串接 GAS v004 `analyzeYoutube` 直接於雲端萃取並建立學習包。
 
 ---
 
@@ -125,6 +126,7 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
+| `#004（第004版）` | `2026/11/29 15:31` | `PENDING_COMMIT` | GAS v004 全協定對齊與 AI 情境共創升級：新增「✨ AI 共創情境」討論視窗（對接 `scenarioDiscuss` 多輪討論與定案生成＋`chatHistory` 延續）；完全對齊 GAS v004 資料欄位（`cards`、`meaning`、`example`、`note`、`starred`、`toggleStar`、`deleteScenario.scenarioId`、`analyzeYoutube`、`chat` 回傳格式、`analyzeScene` Data URL＋`focusTag`＋`sceneTitle`）；版本浮水印更新為 `第004版`。 |
 | `#003（第003版）` | `2026/11/29 15:12` | `560dfb6` | 核心升級：內建 `DEFAULT_GAS_URL` 串接 Google Sheets 雙向雲端同步（CORS `text/plain` + `redirect: 'follow'`）與安全 AI 中繼（免重複填 API Key）；新增「📷 場景拍攝」多模態相機工作台（支援拍照最多 10 張、1 分鐘每 5 秒輕量抽幀、Canvas ≤1024px / JPEG ≤150KB 壓縮、零本機儲存與自動釋放鏡頭記憶體）；版本浮水印更新為 `第003版`。 |
 | `#002（第002版）` | `2026/11/29 14:46` | `51082af` | 體驗優化：將版本浮水印統一固定於畫面左下角（`bottom: 12px; left: 12px;`）並由 `app.js` 同步渲染時間；鎖定行動裝置 Viewport 與 CSS／JS 防雙指縮放及雙擊放大機制，確保快速操作與字卡翻轉不跑版。 |
 | `#001（第001版）` | `2026/11/29 14:14` | `6fdc2ae` | 新專案初始化：建立 `.gitignore`、雙檔同步開發規範（`GEMINI.md`、`PROJECT_ARCHITECTURE.md`）、高對比深色 RWD 主介面（`index.html`、`style.css`）、動態情境庫（`scenarios.js`）與語音對話／字卡／耳機輪播／YouTube 匯入核心引擎（`app.js`）。 |
