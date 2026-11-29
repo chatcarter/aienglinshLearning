@@ -1,7 +1,7 @@
 # AI 英文生活學習與情境對話助手 — 專案架構與雙 AI 協作開發規範
 
-> **版號標記**：`第015版`  
-> **最後更新**：`2026/11/29 19:35`  
+> **版號標記**：`第015A版`  
+> **最後更新**：`2026/11/29 19:49`  
 > **同步規範**：本文件（`GEMINI.md`）與 `PROJECT_ARCHITECTURE.md` 必須保持 **100% 完全一致**（`SYNC_EQUAL = True`）。
 
 ---
@@ -12,7 +12,7 @@
 2. **專案定位**：跨平台（手機直向／橫向、平板、桌面瀏覽器）免安裝純前端響應式 Web App，聚焦「真實生活情境英語對話、雙語字卡記憶、耳機無間斷語音輪播、YouTube 教學影片解析匯入」。
 3. **視覺與使用體驗規範**：
    - **高對比深色科技風格**：主背景 `#383838`（深石板灰），搭配卡片層次 `#2B2B2B` / `#424242`、亮青 `#00E5FF`、翠綠 `#2ED573`、琥珀金 `#FF9F43` 與純白 `#FFFFFF` 文字，確保戶外與夜間學習清晰不刺眼。
-   - **版號浮水印（深層強制更新穿透按鈕）與「📜 更新日誌」視窗**：移至頁面最底端頁尾容器（`.app-footer`），僅在使用者滑到底部時自然呈現、不懸浮遮擋畫面；版本膠囊外觀精簡為純粹的 `<button type="button" id="versionWatermark">`（`第015版`），完整保留點擊後以 `cache: 'no-store'` 解析遠端最新版號、清除 Cache Storage 並以 `?_v=<timestamp>&ver=<version>` 強制重新載入穿透快取；其旁新增「📜 更新日誌」按鈕（`#openChangelogBtn`），點擊可展開第015版至第001版之完整歷史更新日誌視窗（`#changelogModal`，`z-index: 950`），頂部置頂固定關閉按鈕（`✕`）且支援 `Esc` 鍵關閉；點擊後先透過 `fetch('./index.html?nocache=' + Date.now(), { cache: 'no-store' })` 解析遠端最新版號與時間（支援 `第XXX版` / `第XXXA版` / `第XXXB版`），再清除 `Cache Storage` 與解除 Service Worker（完整保留 `localStorage` 設定與雲端狀態），並以 `?_v=<timestamp>&ver=<version>` 強制重載使 `index.html` 動態帶入版號查詢參數載入 `style.css` / `scenarios.js` / `app.js` 穿透手機端快取；若遠端版號仍與目前相同亦顯示友善提示。
+   - **版號浮水印（深層強制更新穿透按鈕）與「📜 更新日誌」視窗**：移至頁面最底端頁尾容器（`.app-footer`），僅在使用者滑到底部時自然呈現、不懸浮遮擋畫面；版本膠囊外觀精簡為純粹的 `<button type="button" id="versionWatermark">`（`第015A版`），完整保留點擊後以 `cache: 'no-store'` 解析遠端最新版號、清除 Cache Storage 並以 `?_v=<timestamp>&ver=<version>` 強制重新載入穿透快取；其旁新增「📜 更新日誌」按鈕（`#openChangelogBtn`），點擊可展開第015版至第001版之完整歷史更新日誌視窗（`#changelogModal`，`z-index: 950`），頂部置頂固定關閉按鈕（`✕`）且支援 `Esc` 鍵關閉；點擊後先透過 `fetch('./index.html?nocache=' + Date.now(), { cache: 'no-store' })` 解析遠端最新版號與時間（支援 `第XXX版` / `第XXXA版` / `第XXXB版`），再清除 `Cache Storage` 與解除 Service Worker（完整保留 `localStorage` 設定與雲端狀態），並以 `?_v=<timestamp>&ver=<version>` 強制重載使 `index.html` 動態帶入版號查詢參數載入 `style.css` / `scenarios.js` / `app.js` 穿透手機端快取；若遠端版號仍與目前相同亦顯示友善提示。
    - **防背景縮放鎖定**：透過 Viewport `user-scalable=no`、CSS `touch-action: pan-y` / `manipulation` 與 JS 多點觸控／手勢／雙擊放大攔截，確保行動裝置操作時不誤觸背景縮放跑版。
 4. **核心功能模組**：
    - **情境選擇與擴充面板 ＋ 雲端雙向同步（[GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt)）**：精簡前排按鈕（`📷 場景拍攝`、`📖 情境故事／AI 共創` 與 `⋯ 管理` 選單），預設串接 `DEFAULT_GAS_URL`（Google Apps Script v009 中繼與 Google Sheets `Scenarios`／`Cards`／`Dialogs` 三表，含 `storyBriefJson` 第 7 欄、完整 `dialogs` 同步與 `ttsBatch` 批次語音合成），支援內建情境雲端合併、跨裝置刪除對齊與 `60` 秒 `AbortController` 逾時防護。
@@ -20,7 +20,7 @@
    - **「📷 場景拍攝」故事優先（Story-First）兩步驟多模態模組**：頂部置頂（`position: sticky`）固定 `44x44px` 右上角 `✕` 關閉鈕（隨時中止相機與麥克風串流、清空暫存並返回主頁），保留 `enumerateDevices()` 廣角多鏡頭切換、`object-fit: contain`、中央十字準星、拍後 `1.2` 秒原位確認與拇指好按快門區；拍後先進入「📖 分析情境故事與需求（`analyzeSceneStory`）」檢視／編輯／語音微調故事脈絡並勾選是否同步生成 20 句對話，定案後再依故事生成 `10 / 20 / 30 / 50` 組雙語字卡（亦保留 `⚡ 直接生成字卡` 捷徑）。
    - **「📖 情境故事與 AI 擴充工作台」**：整合既有情境故事摘要（`storyBrief`）、歷次補充時間軸與語音輸入，支援一鍵「➕ 依新敘述追加新字卡」（不重複追加，GAS `expandScenarioStory`）、「🎭 依最新故事重寫 20 句對話」，並完整保留 `scenarioDiscuss` 多輪討論與定案引擎。
    - **「🎧 耳機聽力控制台」（中英雙語同步點亮 × CSS 全螢幕倍速切換 × 🔒 原生 `<audio loop>` 鎖屏播放器）**：集中於 Tab 3（`#panel-player`），整合「單字＋例句交替」、「20句 A/B 配對」、「全題庫混排」三模式之統一**雙語同步跟讀方框（`#liveFollowBox`）**；英文僅針對單字本體（排除標點符號）透過 `onboundary`＋音節比例計時備援逐字亮燈，中文則依標點與自然語意切分為 `.tts-zh-segment`（排除標點符號），播英文時依英文進度比例即時同步點亮對應中文語意片段、播中文時逐段點亮；右下角提供 `⛶ 全螢幕練習 / 🗕 縮小回復` 純 CSS 全螢幕大字聚焦模式，並於全螢幕控制列內建 `0.8x / 1.0x / 1.15x / 1.3x` 倍速按鈕與主畫面語速雙向同步；另保留輕量化 **「🔒 鎖屏背景播放器」** 維持關螢幕省電穩定。
-   - **標準雙語字卡（含重複發音、逐字顏色比對跟讀、本機錄音自檢、⚡ 核心句型換字快問快答與弱點閉環）與 YouTube 公開 CC 字幕解析匯入**：於字卡區內建 `#cardShadowCard`、`#patternDrillCard`（4–5 題連續換詞肌肉記憶訓練）與獨立視窗 `#shadowPracticeModal`（`z-index: 950`），提供前端零 API 逐字綠／橘紅亮燈比對（`compareShadowWords()`）、`🔊 原音`／`🐢 慢速重聽`／`🎤 再念一次`、`MediaRecorder` 記憶體暫存錄音回播（含 Android 單麥防搶佔保護 `startPureLocalRecording()`），並於對話區提供「👆 點英文單字即查氣泡（`z-index: 900`）＋ ➕ 收入本情境字卡」與「📋 整理本次 3～5 句重點句型小結卡」一鍵批次存入本情境字卡；YouTube 匯入區新增「📥 抓 CC 字幕」（GAS v010 `fetchYoutubeCaptions`），僅抓影片公開 CC 字幕軌並自動清時間軸，無 CC 字幕時友善提示改用手動貼上，零額外 AI 負擔。
+   - **標準雙語字卡（含重複發音、逐字顏色比對跟讀、本機錄音自檢、⚡ 核心句型換字快問快答與弱點閉環）與 YouTube 公開 CC 字幕解析匯入**：於字卡區內建 `#cardShadowCard`、`#patternDrillCard`（4–5 題連續換詞肌肉記憶訓練）與獨立視窗 `#shadowPracticeModal`（`z-index: 950`），提供前端零 API 逐字綠／橘紅亮燈比對（`compareShadowWords()`）、`🔊 原音`／`🐢 慢速重聽`／`🎤 再念一次`、`MediaRecorder` 記憶體暫存錄音回播（含 Android 單麥防搶佔保護 `startPureLocalRecording()`），並於對話區提供「👆 點英文單字即查氣泡（`z-index: 900`）＋ ➕ 收入本情境字卡」與「📋 整理本次 3～5 句重點句型小結卡」一鍵批次存入本情境字卡；YouTube 匯入區新增「📥 抓 CC 字幕」（GAS v011 `fetchYoutubeCaptions`），僅抓影片公開 CC 字幕軌並自動清時間軸，無 CC 字幕時友善提示改用手動貼上，零額外 AI 負擔。
 
 ---
 
@@ -35,7 +35,7 @@ D:\AG-APP\aienglinshLearning\
 ├── style.css                  # 高對比深色 RWD 排版、字卡翻轉動畫、播放器與面板樣式
 ├── scenarios.js               # 標準化 JSON Schema 預設情境庫與擴充資料介面
 ├── app.js                     # 核心狀態管理、情境引擎、語音辨識、輪播控制器與匯入解析器
-└── GAS.txt                    # Google Apps Script v009 完整雲端後端程式碼（與前端 100% 同步）
+└── GAS.txt                    # Google Apps Script v011 完整雲端後端程式碼（與前端 100% 同步）
 ```
 
 - **`scenarios.js`**：純資料層與 Schema 常數（`DEFAULT_SCENARIOS`、`SCENARIO_SCHEMA_VERSION`），掛載於全域 `window.ScenarioLibrary`，與核心 UI 邏輯完全解耦。
@@ -128,6 +128,7 @@ D:\AG-APP\aienglinshLearning\
 
 | 版次 | 施工日期時間 | Commit Hash | 施工項目與異動摘要 |
 | :--- | :--- | :--- | :--- |
+| `#015A（第015A版）` | `2026/11/29 19:49` | `9beab6c` | **強化 YouTube 抓 CC 字幕多來源／多語系備援（GAS v011）與清楚錯誤提示**：(1) 升級 [GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt) 至 v011，`fetchYoutubeCaptions_` 依序嘗試 `youtubei/v1/player`（`ANDROID` client）、watch 頁面 `ytInitialPlayerResponse`（平衡大括號 JSON 解析）、`youtubei/v1/player`（`WEB` client）與公開 `timedtext` 多途徑備援，安全捕捉同意頁／機器人驗證／年齡限制例外；(2) 建立多語系候選排序備援清單（`en`/`en-US`/`en-GB` ➔ `zh-Hant`/`zh-TW` ➔ `zh-Hans`/`zh-CN` ➔ 其他可用語系，兼顧人工與 `asr` 自動字幕），單條字幕為空或解析失敗時自動嘗試下一條，並同時支援 XML（`<text>`/`<p>`）與 `json3` 格式解析、完整 HTML 實體解碼及時間軸清理；(3) 後端回傳明確 `reason` 與 `message`（區分 `NO_CAPTIONS`、`YOUTUBE_BLOCKED`、`CAPTION_FETCH_EMPTY`、`VIDEO_UNAVAILABLE`、`INVALID_VIDEO_ID`），前端 [app.js](file:///D:/AG-APP/aienglinshLearning/app.js) 強化 `gasPost()` 附帶 `reason`／`payload`，並於點擊「📥 抓 CC 字幕」時顯示進行中狀態與 `#ytCcStatusBanner` 提示列，成功顯示語系與來源，失敗明確區分未部署新版 GAS、YouTube 暫時阻擋驗證或無公開 CC 字幕，並引導改用 YouTube「顯示文字記錄」複製貼上（零額外 AI 消耗）；(4) 頁尾版本膠囊與更新日誌彈窗更新為 `第015A版`，保留深層強制更新穿透力與響應式防重疊排版。 |
 | `#015（第015版）` | `2026/11/29 19:35` | `6c8375a` | **頁面最底部版號膠囊精簡 × 滑到底部「📜 更新日誌」視窗 × 全案收尾拋光**：(1) 精簡左下角版號膠囊外觀為純粹簡潔的 `第015版`，並移至頁面最底部的頁尾容器（`.app-footer`），僅在使用者滑到頁面最底端時自然呈現，不懸浮遮擋畫面亦不干擾操作；(2) 完整保留版本膠囊之深層強制更新穿透力（點擊後以 `cache: "no-store"` 解析遠端最新版號、清除 Cache Storage 並以 `?_v=<timestamp>&ver=<version>` 強制重新載入）；(3) 於版本膠囊旁新增「📜 更新日誌」按鈕（`#openChangelogBtn`），點擊展開自第015版至第001版之完整歷史更新日誌彈窗（`#changelogModal`，`z-index: 950`），頂部置頂固定關閉按鈕（`✕`），採高對比卡片列表並清晰標註版號、日期與白話重點項目；(4) 頁尾控制項與日誌視窗全面採用響應式彈性換行（`flex-wrap`）與手機窄螢幕（360px～430px）最小 `38px` 觸控高度，完美融合深石板灰 `#383838` 高對比科技風格。 |
 | `#014（第014版）` | `2026/11/29 19:26` | `9968055` | **句型換字快問快答 × 對話點單字即查收藏 × 聊完 3～5 句重點小結卡 × YouTube 一鍵抓公開 CC 字幕**：(1) 統一安全分層與響應式防重疊排版（單字氣泡 `#wordLookupPopover` `z-index: 900`、跟讀彈窗 `#shadowPracticeModal` `z-index: 950`、全螢幕舞台 `#liveFollowBox.is-fullscreen` `z-index: 9999`，手機按鈕最小高度 `38px` 採 `flex-wrap`）；(2) 於字卡區新增 **⚡ 核心句型換字快問快答（`#patternDrillCard`）**，依目前情境動態抽出萬用句型與 4–5 組生活換詞提示（`buildPatternDrillSetsForScenario()`、`startPatternDrillSpeech()`），開口說整句後即時逐字比對並與弱點清單連動；(3) 對話 AI 英文回覆與例句全面升級為可點擊單字（`renderTappableEnglishText()`、`.tap-word`），點擊原地彈出視口防裁切氣泡顯示音標、🔊 發音、中文釋義與 **「➕ 收入本情境字卡」**（`appendItemsToActiveScenario()` 同步寫入 `localStorage`、`BUILTIN_OVERRIDES.addedItems` 與 GAS 雲端）；(4) 於對話工具列新增 **「📋 整理本次重點句型」**（`buildChatSummaryItems()`、`openChatSummaryCard()`），免額外 AI 即可由本機對話統整 3～5 句實用句型小結並支援 **「💾 一鍵全部存成本情境字卡」**；(5) YouTube 連結旁新增 **「📥 抓 CC 字幕」**（`fetchYoutubeCcCaptions()`）並同步升級 [GAS.txt](file:///D:/AG-APP/aienglinshLearning/GAS.txt) 至 v010 新增 `action: 'fetchYoutubeCaptions'`，僅抓公開掛載 CC 字幕軌並自動清除 `00:00` 時間軸與碎行，無開放 CC 時回報友善提示「此影片沒有開放 CC 字幕，請改用貼上文字」零額外 API 消耗；版本浮水印更新為 `第014版 2026/11/29 19:26`。 |
 | `#013B（第013B版）` | `2026/11/29 19:17` | `a98e176` | **跟讀逐字顏色比對 × 本機錄音防搶佔回播 × 🔥 錯題自動收錄與弱點複習閉環**：(1) 建立前端零 API 逐字跟讀比對引擎（`compareShadowWords()`、`renderShadowTokens()`），支援單字／例句（`#cardShadowCard`）、對話「✨ 更自然說法」／AI 回覆、聽力跟讀框（`#followShadowChallengeBtn`）與獨立視窗（`#shadowPracticeModal`），念對亮綠燈（`.shadow-word.is-hit`）、漏念或念歪亮橘紅燈（`.shadow-word.is-miss`）並顯示實際辨識文字與 `🔊 原音`／`🐢 慢速重聽`／`🎤 再念一次`；(2) 新增本機 `MediaRecorder` 記憶體錄音與「🎧 聽聽看我剛剛念的聲音」回播（絕不上傳雲端），並實作 Android 麥克風防搶佔保護（`tryAttachShadowRecorder()` 與 `audio-capture` 偵測自動降級為純語音辨識，搭配釋放音軌後「🎙️ 單獨錄音試聽」`startPureLocalRecording()`，杜絕麥克風鎖死或未捕捉例外）；(3) 自動收錄對話「✨ 更自然說法」及跟讀未完全通過句子至情境「🔥 待加強／弱點複習」（`recordWeaknessItem()`、`removeWeaknessItem()`、`#chatWeaknessDetails`、`#cardWeaknessSection`），於 [scenarios.js](file:///D:/AG-APP/aienglinshLearning/scenarios.js) 擴充 `normalizeWeaknesses()` 並透過既有 `storyBriefJson` 與 `BUILTIN_OVERRIDES`／`WEAKNESS_REMOVED` 達成 `localStorage` 與 GAS 雙向防重覆／防復活同步，提供「🔊 聽發音 / 🎤 跟讀挑戰 / ✅ 已練熟移除」完整閉環；(4) 所有新增面板與按鈕採 `flex-wrap`（手機最小高度 `38px`）無重疊，版本浮水印更新為 `第013B版 2026/11/29 19:17`。 |
